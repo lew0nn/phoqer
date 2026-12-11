@@ -197,7 +197,7 @@ void ArpLanes98::paint(juce::Graphics& g)
         const auto text = step.rest ? juce::String("REST")
                                     : juce::String(gateMode ? "GATE " : "VEL ") + juce::String(juce::roundToInt((gateMode ? step.gate : step.velocity) * 100.0f)) + "%";
         const auto font = pixelFont(8.0f);
-        const int w = juce::roundToInt(font.getStringWidthFloat(text)) + 8;
+        const int w = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font, text)) + 8;
         const int x = juce::jlimit(inner.getX(), inner.getRight() - w, cell(hover).getX() - 2);
         const juce::Rectangle<int> tip { x, inner.getY() + 1, w, 11 };
         g.setColour(juce::Colour(255, 255, 225)); g.fillRect(tip);
