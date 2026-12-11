@@ -98,6 +98,6 @@ contain them.
 
 ## Licensing
 
-Original PHOQER material is `AGPL-3.0-only`. JUCE 8.0.8 is used under its AGPLv3 option.
+Original PHOQER material is `AGPL-3.0-only`. JUCE 8.0.17-security is used under its AGPLv3 option.
 Third-party components retain their own notices; see `THIRD_PARTY_NOTICES.md` and
 `vendor/JUCE/LICENSE.md`.

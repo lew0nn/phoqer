@@ -12,7 +12,7 @@
   <a href="https://github.com/lew0nn/phoqer/releases/tag/v1.1.0"><img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-FF9F1C?style=flat-square&amp;labelColor=322412"></a>
   <a href="#download"><img alt="Windows and macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-FF792F?style=flat-square&amp;labelColor=321F15"></a>
   <a href="#download"><img alt="VST3, AU and standalone" src="https://img.shields.io/badge/formats-VST3%20%7C%20AU%20%7C%20Standalone-FF5342?style=flat-square&amp;labelColor=321A17"></a>
-  <a href="https://github.com/juce-framework/JUCE/releases/tag/8.0.8"><img alt="JUCE 8.0.8" src="https://img.shields.io/badge/JUCE-8.0.8-FF2D55?style=flat-square&amp;labelColor=32141A"></a>
+  <a href="https://github.com/juce-framework/JUCE/releases/tag/8.0.17-security"><img alt="JUCE 8.0.17-security" src="https://img.shields.io/badge/JUCE-8.0.17--security-FF2D55?style=flat-square&amp;labelColor=32141A"></a>
   <a href="CMakeLists.txt"><img alt="C++17" src="https://img.shields.io/badge/C%2B%2B-17-E5378E?style=flat-square&amp;labelColor=2E1622"></a>
   <a href="LICENSE"><img alt="GNU AGPL v3" src="https://img.shields.io/badge/license-AGPL%203.0-CA41C6?style=flat-square&amp;labelColor=2A172A&amp;logo=gnu&amp;logoColor=white"></a>
   <a href="https://github.com/lew0nn/phoqer/releases/latest"><img alt="Downloads" src="https://img.shields.io/github/downloads/lew0nn/phoqer/total?style=flat-square&amp;label=downloads&amp;labelColor=271832&amp;color=B04BFF&amp;logo=github&amp;logoColor=white"></a>
@@ -283,7 +283,7 @@ cmake --build build --config Release --target PHOQER_AU PHOQER_VST3 PHOQER_Stand
 
 The Mac release files come from the `macOS build` GitHub Action.
 
-Built with C++17, JUCE 8.0.8 and CMake.
+Built with C++17, JUCE 8.0.17-security and CMake.
 
 </details>
 

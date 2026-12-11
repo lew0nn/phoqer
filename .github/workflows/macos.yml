@@ -3,6 +3,7 @@ name: macOS build
 # Universal (Apple Silicon + Intel) AU, VST3 and standalone app, ad-hoc signed, as one downloadable artifact.
 on:
   workflow_dispatch:
+  pull_request:
   push:
     tags: ['v*']
 

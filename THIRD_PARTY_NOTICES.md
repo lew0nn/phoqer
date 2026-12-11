@@ -3,9 +3,9 @@
 PHOQER's root `LICENSE` applies to original PHOQER material owned by lewonn / LWNX DSP.
 It does not replace or remove third-party licenses.
 
-## JUCE 8.0.8
+## JUCE 8.0.17-security
 
-PHOQER uses JUCE at commit `d6181bde38d858c283c3b7bf699ce6340c050b5d` (tag 8.0.8).
+PHOQER uses JUCE at commit `dabd5ad13cd869cba41046947fffc8e5ce5cd662` (tag 8.0.17-security).
 JUCE modules are dual-licensed under AGPLv3 and the commercial JUCE licence; this project
 uses them under AGPLv3. The complete upstream source and notices are retained in
 `vendor/JUCE`. See `vendor/JUCE/LICENSE.md`.
