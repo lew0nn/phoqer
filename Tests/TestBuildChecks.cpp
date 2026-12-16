@@ -454,6 +454,31 @@ void lockedViews(const juce::MemoryBlock& kyraxSong,const juce::File& folder){
 }
 }
 
+// PHOQER_UPDATE_SCREENS=<base URL of a local server with /junk (not an update file); /missing must be a 404>: the check tells
+// no answer, a missing file and an unreadable one apart, and every update error box is pictured.
+void updateScreens(const juce::File& voice,const juce::File& folder,const juce::String& base){
+   #if JUCE_WINDOWS
+    using P=phoqer::updates::Found::Problem;
+    const auto probe=[](const juce::String& url){_putenv_s("PHOQER_UPDATE_URL",url.toRawUTF8());return phoqer::updates::check(false).problem;};
+    require(probe("http://127.0.0.1:1/updates.json")==P::offline,"No answer not seen as offline");
+    require(probe(base+"/missing")==P::missing,"A 404 not seen as a missing file");
+    require(probe(base+"/junk")==P::unreadable,"A broken file not seen as unreadable");
+    _putenv_s("PHOQER_UPDATE_URL","");
+   #endif
+    juce::String error;auto ui=std::make_unique<PhoqerAudioProcessor>();ui->getVoices().loadVoiceFile(voice,error);ui->getVoices().useLoadedVoice();
+    std::unique_ptr<juce::AudioProcessorEditor> base2(ui->createEditor());auto* editor=dynamic_cast<phoqer::ui::PhoqerEditor*>(base2.get());require(editor,"Editor type");
+    phoqer::ui::WindowControls controls;controls.audioSettings=controls.minimise=controls.toggleFullscreen=controls.close=[]{};editor->setWindowControls(controls);
+    editor->tick(1000);editor->tick(1000.02);
+    auto& view=editor->getView();using Stage=phoqer::ui::PhoqerView::UpdateStage;
+    const auto shot=[&](Stage s,P p,const char* name){phoqer::updates::Found f;f.problem=p;view.showUpdate(s,f);
+        auto* w=view.findChildWithID("updateWindow");require(w!=nullptr&&w->isVisible(),"Update box not shown");
+        juce::FileOutputStream o(folder.getChildFile(juce::String(name)+".png"));require(juce::PNGImageFormat().writeImageToStream(w->createComponentSnapshot(w->getLocalBounds(),true,2),o),"Snapshot failed");};
+    shot(Stage::offline,P::offline,"1-no-answer");shot(Stage::offline,P::missing,"2-file-missing");shot(Stage::offline,P::unreadable,"3-file-unreadable");
+    shot(Stage::failed,P::none,"4-connection-dropped");shot(Stage::noFile,P::none,"5-not-on-github");shot(Stage::cantStart,P::none,"6-cant-save");
+    shot(Stage::notInstalled,P::none,"7-didnt-install");shot(Stage::cantInstall,P::none,"8-cant-run-installer");
+    view.showUpdate(Stage::none);
+}
+
 int main(int argc,char** argv){try{
     juce::ScopedJuceInitialiser_GUI gui;
     // The checks press IN QUICK BAR, which moves voices in the quick bar's order; put the user's order back after.
@@ -471,6 +496,7 @@ int main(int argc,char** argv){try{
     if(goldStudy.isNotEmpty()){identityStudies::renderGold(voice,folder,goldStudy=="less");std::cout<<"GOLD_STUDY_OK:"<<goldStudy<<" full windows and closeups at1x and2x\n";return 0;}
     if(juce::SystemStats::getEnvironmentVariable("PHOQER_IDENTITY_STUDIES",{}).isNotEmpty()){identityStudies::render(voice,folder);std::cout<<"IDENTITY_STUDIES_OK: full windows and closeups at1x and2x\n";return 0;}
     if(juce::SystemStats::getEnvironmentVariable("PHOQER_RENDER_QUALITY",{}).isNotEmpty()){renderQuality::render(voice,folder);std::cout<<"RENDER_QUALITY_OK:75,100,125,150,175,200,300,400 percent\n";return 0;}
+    if(const auto u=juce::SystemStats::getEnvironmentVariable("PHOQER_UPDATE_SCREENS",{});u.isNotEmpty()){updateScreens(voice,folder,u);std::cout<<"UPDATE_SCREENS_OK: 3 check problems told apart, 8 boxes pictured\n";return 0;}
     if(juce::SystemStats::getEnvironmentVariable("PHOQER_UI_ONLY",{}).isNotEmpty()){renderViews(voice,folder);std::cout<<"UI_PREVIEW_OK: full windows at1x and2x\n";return 0;}
     require(juce::SystemStats::getEnvironmentVariable("PHOQER_LICENCE_DIR",{}).isNotEmpty()&&juce::SystemStats::getEnvironmentVariable("PHOQER_TEST_KEYS",{}).isNotEmpty(),"Set PHOQER_LICENCE_DIR and PHOQER_TEST_KEYS");
     // PHOQER_LIVE_UPDATE: the real update code against PHOQER_UPDATE_URL (the local test server): check, download, verify,

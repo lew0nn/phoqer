@@ -22,6 +22,8 @@ struct Release
 struct Found
 {
     bool reached = false;                 // the file was read
+    enum class Problem { none, offline, missing, unreadable };
+    Problem problem = Problem::none;      // why it wasn't: no answer, an error page, or a file that isn't an update file
     Release phoqer, kyrax;
     bool phoqerNewer = false, kyraxNewer = false;
 };

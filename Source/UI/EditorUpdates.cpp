@@ -62,6 +62,14 @@ void PhoqerView::setupUpdates()
     if (lastFound.reached) updateInfo = lastFound;
     else if (UiSettings::get().checkUpdatesDaily() && (testServer || now - UiSettings::get().lastUpdateCheck() >= 86400))
         checkForUpdates(false);
+    // An update that was meant to go in but didn't (Windows' prompt declined, or blocked): say so once.
+    const auto pending = UiSettings::get().pendingUpdate();
+    if (pending.isNotEmpty() && ! installScheduled)
+    {
+        UiSettings::get().setPendingUpdate({});
+        if (updates::newer(pending, updates::currentVersion()))
+            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PhoqerView>(this)] { if (safe != nullptr) safe->showUpdate(UpdateStage::notInstalled); });
+    }
 }
 
 void PhoqerView::checkForUpdates(bool manual)
@@ -88,7 +96,7 @@ void PhoqerView::updateFound(const updates::Found& found, bool manual)
     repaint();
     if (! manual) return;
     showUpdate(! found.reached ? UpdateStage::offline : found.phoqerNewer ? UpdateStage::prompt
-               : found.kyraxNewer ? UpdateStage::kyrax : UpdateStage::upToDate);
+               : found.kyraxNewer ? UpdateStage::kyrax : UpdateStage::upToDate, found);
 }
 
 juce::String PhoqerView::updateNotice() const
@@ -119,6 +127,7 @@ void PhoqerView::openUpdateFromNotice()
 void PhoqerView::showUpdate(UpdateStage stage, const updates::Found& found, float progressForChecks)
 {
     if (found.reached) updateInfo = found;
+    if (stage == UpdateStage::offline && found.problem != updates::Found::Problem::none) checkProblem = found.problem;
     updateTestProgress = progressForChecks;
     updateStage = stage;
     layoutUpdate();
@@ -137,7 +146,9 @@ void PhoqerView::layoutUpdate()
     const Pair p = updateStage == UpdateStage::prompt ? Pair { "LATER", "UPDATE", 56, 56 }
                  : updateStage == UpdateStage::downloading ? Pair { nullptr, "CANCEL", 0, 64 }
                  : updateStage == UpdateStage::ready ? (standalone ? Pair { "LATER", "INSTALL NOW", 56, 90 } : Pair { "NOT NOW", "GOT IT", 64, 64 })
-                 : updateStage == UpdateStage::failed || updateStage == UpdateStage::mismatch ? Pair { "CLOSE", "TRY AGAIN", 56, 76 }
+                 : updateStage == UpdateStage::failed || updateStage == UpdateStage::mismatch || updateStage == UpdateStage::noFile
+                   || updateStage == UpdateStage::cantStart || updateStage == UpdateStage::notInstalled ? Pair { "CLOSE", "TRY AGAIN", 56, 76 }
+                 : updateStage == UpdateStage::cantInstall ? Pair { "CLOSE", "OPEN GITHUB", 56, 90 }
                  : updateStage == UpdateStage::kyrax ? Pair { "LATER", "OPEN ITCH", 56, 76 }
                                                     : Pair { nullptr, "OK", 0, 56 };
     const float right = updateW - edge, y = 140.0f;
@@ -160,6 +171,7 @@ void PhoqerView::startUpdateDownload()
     return;
    #endif
     updates::downloadFolder().createDirectory();
+    if (updates::downloadFolder().getBytesFreeOnVolume() < r.size + 1048576) { showUpdate(UpdateStage::cantStart); return; }     // the disk is full
     updateFile = updates::downloadFolder().getChildFile("PHOQER-" + r.version + "-Setup.exe");
     if (updates::verify(updateFile, r)) { showUpdate(UpdateStage::ready); return; }     // already here and checked
     downloadWatch.bytes = 0;
@@ -168,7 +180,7 @@ void PhoqerView::startUpdateDownload()
     downloadWatch.file = updateFile;
     downloadStartedMs = juce::Time::getMillisecondCounterHiRes();
     updateDownload = juce::URL(r.url).downloadToFile(updateFile, juce::URL::DownloadTaskOptions().withListener(&downloadWatch));
-    showUpdate(updateDownload != nullptr ? UpdateStage::downloading : UpdateStage::failed);
+    showUpdate(updateDownload != nullptr ? UpdateStage::downloading : UpdateStage::cantStart);     // nullptr: the file couldn't be made
 }
 
 void PhoqerView::updateTick()
@@ -179,7 +191,7 @@ void PhoqerView::updateTick()
     if (result == 0 || updateDownload == nullptr) return;
     if (result == 1 && juce::Time::getMillisecondCounterHiRes() - downloadStartedMs < minDownloadMs) return;     // let it be seen
     updateDownload.reset();
-    showUpdate(result == 1 ? UpdateStage::ready : result == 3 ? UpdateStage::mismatch : UpdateStage::failed);
+    showUpdate(result == 1 ? UpdateStage::ready : result == 3 ? UpdateStage::mismatch : result == 4 ? UpdateStage::noFile : UpdateStage::failed);
 }
 
 void PhoqerView::updatePressed(bool right)
@@ -199,7 +211,12 @@ void PhoqerView::updatePressed(bool right)
             if (! right) { showUpdate(UpdateStage::none); return; }
             // each copy is updated where it was last run from (both remembered in setupUpdates)
             const auto saved = [](const juce::String& path) { return juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File(); };
-            if (updates::installWhenClosed(updateFile, updateInfo.phoqer.sha256, isStandalone(), saved(UiSettings::get().appFolder()), saved(UiSettings::get().vst3Folder())))
+            if (! updates::installWhenClosed(updateFile, updateInfo.phoqer.sha256, isStandalone(), saved(UiSettings::get().appFolder()), saved(UiSettings::get().vst3Folder())))
+            {
+                showUpdate(UpdateStage::cantInstall);
+                return;
+            }
+            UiSettings::get().setPendingUpdate(updateInfo.phoqer.version);
             {
                 installScheduled = ! isStandalone();
                 showUpdate(UpdateStage::none);
@@ -210,7 +227,17 @@ void PhoqerView::updatePressed(bool right)
         }
         case UpdateStage::failed:
         case UpdateStage::mismatch:
+        case UpdateStage::noFile:
+        case UpdateStage::cantStart:
             if (right) startUpdateDownload(); else showUpdate(UpdateStage::none);
+            return;
+        case UpdateStage::notInstalled:     // TRY AGAIN looks for it afresh
+            showUpdate(UpdateStage::none);
+            if (right) checkForUpdates(true);
+            return;
+        case UpdateStage::cantInstall:
+            if (right) juce::URL("https://github.com/lew0nn/phoqer/releases/latest").launchInDefaultBrowser();
+            showUpdate(UpdateStage::none);
             return;
         case UpdateStage::kyrax:
             if (right) juce::URL(updateInfo.kyrax.page).launchInDefaultBrowser();
@@ -316,7 +343,26 @@ void PhoqerView::paintUpdate(juce::Graphics& g)
             break;
         case UpdateStage::offline:
             head("COULDN'T CHECK FOR UPDATES");
-            lines({ "LEWONN.COM DIDN'T ANSWER.", "ARE YOU ONLINE?" }, 58.0f);
+            if (checkProblem == updates::Found::Problem::missing) lines({ "LEWONN.COM ANSWERED, BUT THE", "UPDATE FILE WASN'T THERE.", "TRY AGAIN LATER." }, 58.0f);
+            else if (checkProblem == updates::Found::Problem::unreadable) lines({ "THE UPDATE FILE COULDN'T BE READ.", "TRY AGAIN LATER." }, 58.0f);
+            else lines({ "LEWONN.COM DIDN'T ANSWER.", "ARE YOU ONLINE?" }, 58.0f);
+            break;
+        case UpdateStage::noFile:
+            head("THE DOWNLOAD ISN'T THERE");
+            lines({ "GITHUB DOESN'T HAVE THE FILE YET.", "TRY AGAIN LATER.", "NOTHING WAS INSTALLED." }, 58.0f);
+            break;
+        case UpdateStage::cantStart:
+            head("THE DOWNLOAD COULDN'T START");
+            lines({ "PHOQER COULDN'T SAVE THE FILE.", "CHECK THERE'S SPACE ON YOUR DISK.", "NOTHING WAS INSTALLED." }, 58.0f);
+            break;
+        case UpdateStage::notInstalled:
+            head("THE UPDATE DIDN'T INSTALL");
+            line("YOU STILL HAVE " + updates::currentVersion() + ".", 47.0f, dim);
+            lines({ "WINDOWS OR ANTIVIRUS STOPPED IT.", "TRY AGAIN AND ALLOW IT." }, 72.0f);
+            break;
+        case UpdateStage::cantInstall:
+            head("COULDN'T START THE INSTALL");
+            lines({ "PHOQER COULDN'T RUN THE INSTALLER.", "GET THE SETUP FROM GITHUB INSTEAD." }, 58.0f);
             break;
         case UpdateStage::kyrax:
             head("KYRAX " + updateInfo.kyrax.version + " IS OUT");

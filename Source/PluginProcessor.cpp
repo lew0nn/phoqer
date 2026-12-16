@@ -31,6 +31,8 @@ PhoqerAudioProcessor::PhoqerAudioProcessor()
     glide = requireParameter(parameters, "glide");
     wailBend = requireParameter(parameters, "wailBend");
     wailHold = requireParameter(parameters, "wailHold");
+    bendRange = requireParameter(parameters, "bendRange");
+    modTarget = requireParameter(parameters, "modTarget");
     mono = requireParameter(parameters, "mono");
     metronomeEnabled = requireParameter(parameters, "metronomeEnabled");
     metronomeVolume = requireParameter(parameters, "metronomeVolume");
@@ -110,6 +112,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhoqerAudioProcessor::create
         juce::AudioParameterFloatAttributes().withLabel("st")));
     // The padlock beside it: WAIL rises to the bend and stays there.
     layout.add(std::make_unique<juce::AudioParameterBool>(ParameterId { "wailHold", 1 }, "WAIL HOLD", false));
+    // EDIT > BEND RANGE and EDIT > MOD WHEEL: how far the pitch wheel reaches, and which knob the mod wheel pushes.
+    // Saved with the song; presets leave them alone.
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        ParameterId { "bendRange", 1 }, "BEND RANGE", juce::StringArray { "2 ST", "7 ST", "12 ST", "24 ST" }, 0,
+        juce::AudioParameterChoiceAttributes().withAutomatable(false)));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        ParameterId { "modTarget", 1 }, "MOD WHEEL", juce::StringArray { "TIDE", "VOWEL", "BARK", "AIR" }, 0,
+        juce::AudioParameterChoiceAttributes().withAutomatable(false)));
     // MONO: one note at a time; a key played over a held one carries the note there (legato).
     layout.add(std::make_unique<juce::AudioParameterBool>(ParameterId { "mono", 1 }, "MONO", false));
     // The standalone app's metronome (METRO.EXE). A DAW has its own click, so none of these are
@@ -306,6 +316,9 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     macros.glideMs = glide->load(std::memory_order_relaxed);
     macros.wailBend = wailBend->load(std::memory_order_relaxed);
     macros.wailHold = wailHold->load(std::memory_order_relaxed) >= 0.5f;
+    macros.bendRange = std::array<float, 4> { 2.0f, 7.0f, 12.0f, 24.0f }[static_cast<size_t>(
+        std::clamp(static_cast<int>(std::lround(bendRange->load(std::memory_order_relaxed))), 0, 3))];
+    macros.modTarget = std::clamp(static_cast<int>(std::lround(modTarget->load(std::memory_order_relaxed))), 0, 3);
     macros.mono = mono->load(std::memory_order_relaxed) >= 0.5f;
     macros.yap = yap->load(std::memory_order_relaxed) >= 0.5f;
     macros.nitro.on = nitro->load(std::memory_order_relaxed) >= 0.5f;
@@ -458,7 +471,7 @@ void PhoqerAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             auto restored = juce::ValueTree::fromXml(*xml);
             // Older sessions predate these parameters. Restore their compatible defaults,
             // including when an old state replaces a currently edited new instance.
-            for (const auto* id : { "standaloneTempo", "glide", "wailBend", "wailHold", "mono", "metronomeEnabled", "metronomeVolume", "metronomeBeats", "metronomeAccent",
+            for (const auto* id : { "standaloneTempo", "glide", "wailBend", "wailHold", "bendRange", "modTarget", "mono", "metronomeEnabled", "metronomeVolume", "metronomeBeats", "metronomeAccent",
                                   "metronomeSound", "countIn", "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1",
                                   "nitroLevel2", "nitroLevel3", "nitroWidth", "nitroStrum", "nitroDetune",
                                   "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" })

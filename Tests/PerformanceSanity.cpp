@@ -179,6 +179,12 @@ int main(int argc, char** argv)
         voice.pitchWheelMoved(0);
         voice.renderNextBlock(buffer, 0, 512);
         check(std::abs(voice.getPitchBend() + 2) < 0.001f, "negative bend failed");
+        macros.bendRange = 12.0f;                 // EDIT > BEND RANGE moves a held wheel at once
+        voice.setMacros(macros);
+        voice.renderNextBlock(buffer, 0, 512);
+        check(std::abs(voice.getPitchBend() + 12) < 0.001f, "BEND RANGE 12 failed");
+        macros.bendRange = 2.0f;
+        voice.setMacros(macros);
         LinearSmoother smoother;
         smoother.reset(1000, 0.1);
         smoother.setCurrentAndTargetValue(0);

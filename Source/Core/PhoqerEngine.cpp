@@ -614,8 +614,12 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     macros.bark = clamp(0.0f, 1.0f, inputMacros.bark);
     macros.vowel = clamp(0.0f, 1.0f, inputMacros.vowel);
     macros.space = clamp(0.0f, 1.0f, inputMacros.space);
-    // the mod wheel adds expression on top of the TIDE knob, all the way to full
-    macros.tide = clamp(0.0f, 1.0f, inputMacros.tide + modWheel * (1.0f - inputMacros.tide));
+    macros.tide = clamp(0.0f, 1.0f, inputMacros.tide);
+    // the mod wheel pushes its target knob (TIDE unless chosen otherwise) from where it is all the way to full
+    auto& wheeled = inputMacros.modTarget == 1 ? macros.vowel : inputMacros.modTarget == 2 ? macros.bark
+                  : inputMacros.modTarget == 3 ? macros.air : macros.tide;
+    wheeled += modWheel * (1.0f - wheeled);
+    macros.bendRange = clamp(0.0f, 24.0f, inputMacros.bendRange);
     macros.detune = clamp(0.0f, 1.0f, inputMacros.detune);
     macros.character = activeCharacter;
     macros.tempoBpm = clamp(20.0f, 400.0f, inputMacros.tempoBpm);

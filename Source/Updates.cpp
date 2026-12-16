@@ -69,11 +69,20 @@ Found parse(const juce::var& m, bool kyraxUnlocked, const juce::String& kyraxHav
 
 Found check(bool kyraxUnlocked, const juce::String& kyraxHave)
 {
+    int status = 0;
     auto stream = juce::URL(manifestUrl()).createInputStream(juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress)
                                                                  .withConnectionTimeoutMs(8000)
+                                                                 .withStatusCode(&status)
                                                                  .withExtraHeaders("Cache-Control: no-cache"));
-    if (stream == nullptr) return {};
-    return parse(juce::JSON::parse(stream->readEntireStreamAsString()), kyraxUnlocked, kyraxHave);
+    Found f;
+    if (stream == nullptr || status >= 400)
+    {
+        f.problem = status >= 400 ? Found::Problem::missing : Found::Problem::offline;
+        return f;
+    }
+    f = parse(juce::JSON::parse(stream->readEntireStreamAsString()), kyraxUnlocked, kyraxHave);
+    if (! f.reached) f.problem = Found::Problem::unreadable;
+    return f;
 }
 
 juce::File downloadFolder()

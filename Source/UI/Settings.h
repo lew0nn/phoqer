@@ -32,6 +32,9 @@ public:
     void setAppFolder(const juce::String&);
     juce::String vst3Folder() const;
     void setVst3Folder(const juce::String&);
+    // The version an update was about to install (set on INSTALL NOW): still older on the next start means it didn't go in.
+    juce::String pendingUpdate() const;
+    void setPendingUpdate(const juce::String&);
 
 private:
     UiSettings();

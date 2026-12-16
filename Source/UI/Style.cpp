@@ -415,6 +415,12 @@ void Win98LookAndFeel::drawPopupMenuItemWithOptions(juce::Graphics& g, const juc
     if (item.shortcutKeyDescription.isNotEmpty())
         drawText(g, item.shortcutKeyDescription, textArea, pixelFont(8.0f), hot ? juce::Colour(0xffdfdfdf) : win98::shadow,
                  juce::Justification::centredRight);
+    if (item.subMenu != nullptr)     // a pixel arrow pointing right, like the preset box arrows
+    {
+        const float ax = r.getRight() - 13.0f, cy = std::round(r.getCentreY());
+        g.setColour(ink);
+        for (int j = 0; j < 4; ++j) g.fillRect(ax + static_cast<float>(j), cy - 3.0f + static_cast<float>(j), 1.0f, 7.0f - 2.0f * static_cast<float>(j));
+    }
 
     if (item.isTicked)
     {

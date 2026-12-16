@@ -221,8 +221,9 @@ float FofBank::process(double frequencyHz, const CharacterPreset& preset,
     const auto smoothNoise = 0.70f * bandNoise + 0.30f * previousNoise;
     previousNoise = bandNoise;
 
+    // AIR's breath: half the 1.1.2 amount (0.18), which was too much hiss.
     const auto noiseGain = clamp(0.0f, 0.7f,
-        preset.noiseMix + 0.18f * macros.air * macros.air + 0.03f * vocal.barkTransient);
+        preset.noiseMix + 0.09f * macros.air * macros.air + 0.03f * vocal.barkTransient);
 
     // SQUEAL's squeak: the clip carries a noisy band above its few clean
     // harmonics for the length of each yelp, so it follows the call, not AIR.

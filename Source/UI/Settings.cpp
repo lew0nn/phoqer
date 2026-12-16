@@ -52,6 +52,8 @@ juce::String UiSettings::appFolder() const { return file->getValue("appFolder");
 void UiSettings::setAppFolder(const juce::String& f) { if (f != appFolder()) file->setValue("appFolder", f); }
 juce::String UiSettings::vst3Folder() const { return file->getValue("vst3Folder"); }
 void UiSettings::setVst3Folder(const juce::String& f) { if (f != vst3Folder()) file->setValue("vst3Folder", f); }
+juce::String UiSettings::pendingUpdate() const { return file->getValue("pendingUpdate"); }
+void UiSettings::setPendingUpdate(const juce::String& v) { file->setValue("pendingUpdate", v); file->saveIfNeeded(); }     // saved now: the app quits next
 bool UiSettings::showKeys() const { return file->getBoolValue("showKeys", true); }
 void UiSettings::setShowKeys(bool b) { file->setValue("showKeys", b); }
 }

@@ -55,6 +55,7 @@ int main(int argc, char** argv)
             if (t[0] == "tempo") head.bpm = t[1].getDoubleValue();
             else if (t[0] == "length") length = t[1].getDoubleValue();
             else if (t[0] == "p") changes.push_back({ t[1].getDoubleValue(), t[2], t[3].getFloatValue() });
+            else if (t[0] == "bend" || t[0] == "wheel") changes.push_back({ t[1].getDoubleValue(), "midi:" + t[0], t[2].getFloatValue() });
             else if (t[0] == "n") notes.push_back({ t[1].getDoubleValue(), t[2].getDoubleValue(), t[3].getIntValue(), t[4].getFloatValue() });
             else if (t[0] == "voice") seal = t[1].getIntValue();
             else if (t[0] == "ui") changes.push_back({ t[1].getDoubleValue(), "ui:" + t[2] + ":" + t[3], 0 });
@@ -77,9 +78,14 @@ int main(int argc, char** argv)
         for (int start = 0; start + block <= total; start += block)
         {
             head.beats = start / rate * bpm / 60;
+            juce::MidiBuffer midi;
             while (nextChange < changes.size() && toSample(changes[nextChange].at) < start + block)
             {
                 const auto& c = changes[nextChange++];
+                if (c.id == "midi:bend")       // "bend <beat> <-1..1>": the pitch wheel
+                    { midi.addEvent(juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, juce::roundToInt(8192 + c.value * 8191))), 0); continue; }
+                if (c.id == "midi:wheel")      // "wheel <beat> <0..1>": the mod wheel (CC 1)
+                    { midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, juce::roundToInt(c.value * 127)), 0); continue; }
                 if (! c.id.startsWith("ui:")) { set(p, c.id, c.value); continue; }
                 if (editor == nullptr) continue;                                     // no frames: the window doesn't matter
                 const auto action = c.id.fromFirstOccurrenceOf(":", false, false).upToFirstOccurrenceOf(":", false, false);
@@ -93,7 +99,6 @@ int main(int argc, char** argv)
                 }
                 else if (auto* w = view.findChildWithID(name + "Window")) w->setVisible(false);
             }
-            juce::MidiBuffer midi;
             for (const auto& n : notes)
             {
                 const auto on = toSample(n.at), off = toSample(n.at + n.length);

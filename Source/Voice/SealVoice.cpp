@@ -68,6 +68,7 @@ void SealVoice::setMacros(const MacroState& newMacros) noexcept
     smoothVowel.setTargetValue(macros.vowel);
     smoothTide.setTargetValue(macros.tide);
     smoothDetune.setTargetValue(macros.detune);
+    pitchWheelMoved(pitchWheelPosition);     // a new BEND RANGE moves a held wheel's bend at once
 }
 
 void SealVoice::resetDsp() noexcept
@@ -236,7 +237,7 @@ void SealVoice::pitchWheelMoved(int value) noexcept
     pitchWheelPosition = clamp(0, 16383, value);
     const auto centered = pitchWheelPosition - 8192;
     pitchWheelSemitones = static_cast<float>(centered) / (centered >= 0 ? 8191.0f : 8192.0f)
-                        * 2.0f;     // two semitones each way
+                        * macros.bendRange;     // BEND RANGE semitones each way (2 unless chosen otherwise)
     smoothBend.setTargetValue(pitchWheelSemitones);
 }
 

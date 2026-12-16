@@ -37,6 +37,9 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
             addItem(m, "PASTE SETTINGS", id++, true, false, {}, [this] { pasteSettings(); });
             m.addSeparator();
             addItem(m, monoOn() ? "PLAY: MONO" : "PLAY: POLY", id++, true, false, isStandalone() ? "M" : "", [this] { toggleMono(); });
+            m.addSubMenu("BEND RANGE", choiceMenu("bendRange", { "\xc2\xb1" "2 SEMITONES", "\xc2\xb1" "7 SEMITONES", "\xc2\xb1" "12 SEMITONES", "\xc2\xb1" "24 SEMITONES" },
+                                                  Win98LookAndFeel::radioIdFirst + 50));
+            m.addSubMenu("MOD WHEEL", choiceMenu("modTarget", { "TIDE", "VOWEL", "BARK", "AIR" }, Win98LookAndFeel::radioIdFirst + 60));
             m.addSeparator();
             addItem(m, "PANIC (ALL NOTES OFF)", id++, true, false, {}, [this] { panic(); });
             m.addSeparator();
@@ -180,6 +183,26 @@ void PhoqerView::toggleKeys()
 bool PhoqerView::monoOn() const
 {
     return processor.getParameters().getRawParameterValue("mono")->load() >= 0.5f;
+}
+
+// A submenu of a choice setting's options, the current one with a dot.
+juce::PopupMenu PhoqerView::choiceMenu(const char* paramId, std::initializer_list<const char*> names, int firstId)
+{
+    juce::PopupMenu sub;
+    const int current = juce::roundToInt(processor.getParameters().getRawParameterValue(paramId)->load());
+    int k = 0;
+    for (const auto* name : names)
+    {
+        addItem(sub, juce::String::fromUTF8(name), firstId + k, true, k == current, {}, [this, paramId, k]
+        {
+            auto& p = parameterFor(processor.getParameters(), paramId);
+            p.beginChangeGesture();
+            p.setValueNotifyingHost(p.convertTo0to1(static_cast<float>(k)));
+            p.endChangeGesture();
+        });
+        ++k;
+    }
+    return sub;
 }
 
 void PhoqerView::toggleMono()

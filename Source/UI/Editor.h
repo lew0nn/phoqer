@@ -65,7 +65,8 @@ public:
     std::function<void()> onFitToScreen, onLayoutChanged;
 
     // UPDATE.EXE (EditorUpdates.cpp). Public so the checks can show each state for a snapshot.
-    enum class UpdateStage { none, prompt, downloading, ready, failed, mismatch, upToDate, offline, kyrax };
+    enum class UpdateStage { none, prompt, downloading, ready, failed, mismatch, upToDate, offline, kyrax,
+                             noFile, cantStart, notInstalled, cantInstall };     // GitHub has no such file, can't save, didn't go in, can't run
     void showUpdate(UpdateStage, const updates::Found& = {}, float progressForChecks = -1.0f);
     juce::String updateNotice() const;              // the SCOPE.EXE status field's text when there's an update
 
@@ -124,6 +125,7 @@ private:
     void panic();
     bool monoOn() const;
     void toggleMono();
+    juce::PopupMenu choiceMenu(const char* paramId, std::initializer_list<const char*> names, int firstId);
     void copySettings();
     void pasteSettings();
     void showSavePreset();
@@ -190,6 +192,7 @@ private:
     UpdateStage updateStage = UpdateStage::none;
     updates::Found updateInfo;
     bool checkingUpdates = false;
+    updates::Found::Problem checkProblem = updates::Found::Problem::offline;     // why the last check failed
     float updateTestProgress = -1.0f;
     double downloadStartedMs = 0.0;     // the download screen stays up at least 2 s, so the animation is seen
     juce::File updateFile;
@@ -197,11 +200,15 @@ private:
     struct DownloadWatch final : juce::URL::DownloadTaskListener
     {
         std::atomic<juce::int64> bytes { 0 };
-        std::atomic<int> result { 0 };     // 0 running, 1 checked, 2 stopped, 3 didn't match
+        std::atomic<int> result { 0 };     // 0 running, 1 checked, 2 stopped, 3 didn't match, 4 not on the server
         updates::Release release;
         juce::File file;
         void progress(juce::URL::DownloadTask*, juce::int64 done, juce::int64) override { bytes = done; }
-        void finished(juce::URL::DownloadTask*, bool ok) override { result = ! ok ? 2 : updates::verify(file, release) ? 1 : 3; }
+        void finished(juce::URL::DownloadTask* task, bool ok) override
+        {
+            if (task != nullptr && task->statusCode() >= 400) { file.deleteFile(); result = 4; return; }     // an error page, not the installer
+            result = ! ok ? 2 : updates::verify(file, release) ? 1 : 3;
+        }
     } downloadWatch;
     std::unique_ptr<juce::URL::DownloadTask> updateDownload;
     DiceButton98 diceButton;     // beside the preset name: EDIT > RANDOMIZE KNOBS in one click
