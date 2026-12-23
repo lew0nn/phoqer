@@ -39,11 +39,13 @@ private:
                              double fundamentalHz, const CharacterPreset& preset) noexcept;
 
     std::array<FofFormant, formantBandCount> formants {};
+    CycleSkirts skirts;     // shared by every band
     GlottalPulse pulse;
     BassUndertone bass;
     // The harmonic each locked band sits on, chosen once per note (0: not yet).
     std::array<double, formantBandCount> lockedHarmonic {};
     double noteFrequency = 0.0;
+    float boomOf = -1.0f, boomScale = 1.0f;     // the BOOM the size of the animal was worked out for
     static constexpr double highTuningFromHz = 262.0, highTuningFullHz = 600.0;     // C4, about D5
     static constexpr float highTuningTrim = 0.45f;
     static constexpr float yapTiltOctaves = 4.0f;     // YAP's brightness swing up high: about +-12 dB at the pattern's ends

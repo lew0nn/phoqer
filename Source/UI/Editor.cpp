@@ -79,7 +79,7 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
 
     struct KnobDef { const char* id; const char* name; const char* description; bool big; };
     const KnobDef defs[] { { "boom", "BOOM", "LOW BODY", true }, { "air", "AIR", "BREATH", true }, { "bark", "BARK", "GROWL", true },
-                           { "space", "SPACE", "ROOM", true }, { "vowel", "VOWEL", "FORMANT", false }, { "detune", "DETUNE", "SPREAD", false },
+                           { "space", "SPACE", "ROOM", true }, { "attack", "ATTACK", "HOW FAST A NOTE STARTS. DOUBLE-CLICK: THE SEAL'S OWN", true }, { "vowel", "VOWEL", "FORMANT", false }, { "detune", "DETUNE", "SPREAD", false },
                            { "tide", "TIDE", "MOTION", false }, { "glide", "GLIDE", "SLIDE", false }, { "output", "OUTPUT", "LEVEL", false } };
     for (const auto& def : defs)
     {
@@ -91,7 +91,12 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
         spec.centreY = 82.0f;
         spec.big = def.big;
         spec.layout = isOutput ? PixelKnob::Layout::output : PixelKnob::Layout::mixer;
-        spec.format = isOutput ? decibels : juce::String(def.id) == "glide" ? milliseconds : percent;
+        if (juce::String(def.id) == "attack")
+        {
+            spec.format = [this](double v) { return milliseconds(1000.0 * attackTime(v)); };
+            spec.restPosition = [this] { return SealVoice::attackPosition(attackTime(0.0)); };
+        }
+        else spec.format = isOutput ? decibels : juce::String(def.id) == "glide" ? milliseconds : percent;
         auto knob = std::make_unique<PixelKnob>(spec);
         addAndMakeVisible(*knob);
         sliderAttachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, def.id, *knob));
@@ -603,6 +608,7 @@ float PhoqerView::fishSlide() const
 
 bool PhoqerView::keyPressed(const juce::KeyPress& key)
 {
+    if (key.isKeyCode(juce::KeyPress::F4Key) && key.getModifiers().isAltDown()) return false;     // Windows closes the window
     if (blueScreen.isVisible()) { rebootSeal(); return true; }
     if (dialog != nullptr) return true;
     using KeyPress = juce::KeyPress;
@@ -612,7 +618,8 @@ bool PhoqerView::keyPressed(const juce::KeyPress& key)
     if (key == KeyPress('s', cmd, 0)) { showSavePreset(); return true; }
     if (key == KeyPress('o', cmd, 0)) { showOpenPreset(); return true; }
 
-    const auto c = static_cast<char>(juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(key.getKeyCode())));
+    // Only letters: cut to a char, F4 would be an "s" and F5 a "t".
+    const auto c = key.getKeyCode() < 128 ? static_cast<char>(juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(key.getKeyCode()))) : char {};
     // Alt + the underlined letter opens that menu, as in Windows.
     if (key.getModifiers().isAltDown() && ! key.getModifiers().isCtrlDown())
         for (int i = 0; i < MenuBar98::itemCount; ++i)
@@ -770,6 +777,12 @@ void PhoqerView::refreshArp()
     arpSteps.repaint();
 }
 
+float PhoqerView::attackTime(double knob) const
+{
+    const float own = character == 3 ? processor.getVoices().loadedVoicePreset().attackSeconds : characterPreset(static_cast<SealCharacter>(character)).attackSeconds;
+    return SealVoice::attackSeconds(own, processor.getParameters().getRawParameterValue("bark")->load(), static_cast<float>(knob));
+}
+
 juce::Rectangle<float> PhoqerView::transportArea() const
 {
     const auto mix = windowClient(mixerWindow);
@@ -827,17 +840,17 @@ void PhoqerView::resized()
     }
     const auto out = client(outputWindow);
     meter.setBounds(juce::Rectangle<float>(out.getX() + 2.0f, out.getY() + 4.0f, 236.0f, 40.0f).toNearestInt());
-    knobs[8]->setBounds(juce::Rectangle<float>(out.getRight() - 136.0f, out.getY(), 136.0f, out.getHeight()).toNearestInt());
+    knobs[9]->setBounds(juce::Rectangle<float>(out.getRight() - 136.0f, out.getY(), 136.0f, out.getHeight()).toNearestInt());
 
     const auto mix = client(mixerWindow);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
     {
-        const bool big = i < 4;
-        // Four big knobs, the divider, then VOWEL, DETUNE, TIDE and GLIDE.
+        const bool big = i < 5;
+        // Five big knobs, the divider, then VOWEL, DETUNE, TIDE and GLIDE.
         // The small ones end above the KYRAX box, so hovering its switches never shows a knob's tooltip.
         const float smallH = juce::jmin(mix.getHeight(), nitroBoxArea().getY() - 2.0f - mix.getY());
-        const auto cell = big ? juce::Rectangle<float>(mix.getX() + 4.0f + i * 124.0f, mix.getY(), 124.0f, mix.getHeight())
-                              : juce::Rectangle<float>(mix.getX() + 504.0f + (i - 4) * 58.0f, mix.getY(), 58.0f, smallH);
+        const auto cell = big ? juce::Rectangle<float>(mix.getX() - 1.0f + i * 100.0f, mix.getY(), 100.0f, mix.getHeight())
+                              : juce::Rectangle<float>(mix.getX() + 504.0f + (i - 5) * 58.0f, mix.getY(), 58.0f, smallH);
         knobs[static_cast<size_t>(i)]->setBounds(cell.toNearestInt());
     }
     {
@@ -1004,6 +1017,11 @@ void PhoqerView::tick(double now)
     }
     if(character!=processor.getVoices().getVisualVoice())applyCharacter(processor.getVoices().getVisualVoice());
     refreshVoiceControls();
+    if (const auto time = attackTime(knobs[4]->getValue()); time != shownAttack)     // the seal and BARK move its own time too
+    {
+        shownAttack = time;
+        knobs[4]->repaint();
+    }
     const auto& telemetry = processor.getTelemetry();
     const auto target = telemetry.readFace();
     auto follow = [](float& value, float goal) { value += (goal - value) * 0.55f; };

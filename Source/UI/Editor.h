@@ -105,6 +105,7 @@ private:
     void layoutArp();
     void openArp();
     void refreshArp();     // RATE and HOLD buttons and the step preview follow their settings
+    float attackTime(double knob) const;     // seconds a note takes to start, for this seal, BARK and ATTACK
     juce::Rectangle<float> transportArea() const;     // [switch | BPM]  [REC | 00:00] above the small knobs (standalone)
 
     // Menus and the actions behind them.
@@ -187,6 +188,7 @@ private:
     juce::ComboBox arpPatternBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> arpPatternAttachment;
     ActionButton98 arpOk { "OK" };
+    float shownAttack = 0.0f;
     FloatingWindow98 updateWindow { "UPDATE.EXE" };
     ActionButton98 updateLeft { "LATER" }, updateRight { "UPDATE" };
     UpdateStage updateStage = UpdateStage::none;

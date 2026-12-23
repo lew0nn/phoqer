@@ -121,13 +121,13 @@ private:
     bool qwertyLabels = false;
 };
 
-// Win98 menu bar: EDIT, VIEW, PRESET, HELP. It only draws the titles (the open one pressed in) and
+// Win98 menu bar: EDIT, VIEW, PRESET, TOOLS, HELP. It only draws the titles (the open one pressed in) and
 // reports clicks; the editor builds each menu. The underlined first letter opens it with Alt.
 class MenuBar98 final : public juce::Component
 {
 public:
-    static constexpr const char* items[] { "EDIT", "VIEW", "PRESET", "HELP" };
-    static constexpr int itemCount = 4;
+    static constexpr const char* items[] { "EDIT", "VIEW", "PRESET", "TOOLS", "HELP" };
+    static constexpr int itemCount = 5;
 
     std::function<void(int)> onOpen;
     void setOpenIndex(int index);

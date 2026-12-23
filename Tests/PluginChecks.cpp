@@ -22,7 +22,7 @@ void stateAndControls()
     phoqer::ui::PresetLibrary presets(p);
     presets.load(2);
     set(p, "output", -7); set(p, "standaloneTempo", 173);
-    set(p, "metronomeEnabled", 1); set(p, "glide", 125);
+    set(p, "metronomeEnabled", 1); set(p, "glide", 125); set(p, "attack", 0.1f);
     juce::MemoryBlock saved;
     p.getStateInformation(saved);
     auto restoredOwner = std::make_unique<PhoqerAudioProcessor>();
@@ -95,25 +95,71 @@ void stateAndControls()
     }
     // Strip the new parameters to simulate a pre-feature session loaded over edited state.
     auto oldState = p.getParameters().copyState();
-    for (const auto* id : { "standaloneTempo", "glide", "metronomeEnabled" })
+    for (const auto* id : { "standaloneTempo", "glide", "metronomeEnabled", "attack" })
         oldState.removeChild(oldState.getChildWithProperty("id", id), nullptr);
     auto xml = oldState.createXml();
     juce::MemoryBlock legacy;
     juce::AudioProcessor::copyXmlToBinary(*xml, legacy);
     p.setStateInformation(legacy.getData(), static_cast<int>(legacy.getSize()));
+    check(get(p, "attack") == 0, "an old song does not keep the seal's own ATTACK");
     check(get(p, "glide") == 0 && get(p, "standaloneTempo") == 120 && get(p, "metronomeEnabled") == 0, "legacy session defaults failed");
     juce::TemporaryFile oldPreset(".phqpreset");
     check(oldPreset.getFile().replaceWithText("<PHOQERPRESET name=\"LEGACY\"><PARAM id=\"boom\" value=\"0.3\"/><PARAM id=\"output\" value=\"12\"/></PHOQERPRESET>"),
           "cannot create legacy preset fixture");
     const float level = get(p, "output");
     set(p, "glide", 500);
+    set(p, "attack", 0.9f);
     set(p, "metronomeEnabled", 1);
     check(presets.loadFile(oldPreset.getFile()), "legacy preset did not load");
+    check(get(p, "attack") == 0, "an old preset kept the last ATTACK");
     check(get(p, "glide") == 0, "an old preset kept the last GLIDE");
     check(p.getParameters().getParameter("glide")->isAutomatable(), "GLIDE must be automatable");
     check(get(p, "output") == level && get(p, "standaloneTempo") == 120, "preset changed output or tempo");
     check(get(p, "metronomeEnabled") == 1, "preset changed metronome toggle");
     set(p, "metronomeEnabled", 0);
+    // ATTACK rests at the seal's own time, and from there left is always faster and right always slower.
+    {
+        editor.reset(p.createEditor());
+        auto* phoqerEditor = dynamic_cast<phoqer::ui::PhoqerEditor*>(editor.get());
+        check(phoqerEditor != nullptr, "no PHOQER editor for the ATTACK check");
+        phoqer::ui::PixelKnob* dial = nullptr;
+        for (auto* child : phoqerEditor->getView().getChildren())
+            if (auto* knob = dynamic_cast<phoqer::ui::PixelKnob*>(child); knob != nullptr && knob->getName() == "ATTACK") dial = knob;
+        check(dial != nullptr, "no ATTACK knob");
+        const auto drag = [dial](float up)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            const auto at = [&](float y) { return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), { 50.0f, y }, juce::ModifierKeys::leftButtonModifier,
+                                                                  0.5f, 0.0f, 0.0f, 0.0f, 0.0f, dial, dial, now, { 50.0f, 80.0f }, now, 1, up != 0.0f); };
+            dial->mouseDown(at(80.0f));
+            if (up != 0.0f) dial->mouseDrag(at(80.0f - up));
+            dial->mouseUp(at(80.0f - up));
+        };
+        double clock = 5000.0;
+        for (int seal = 0; seal < 3; ++seal)
+        {
+            const float own = phoqer::characterPreset(static_cast<phoqer::SealCharacter>(seal)).attackSeconds;
+            set(p, "bark", 0.35f); set(p, "attack", 0);
+            p.getVoices().selectFreeVoice(seal);
+            phoqerEditor->tick(clock += 0.1);
+            const auto time = [&] { return phoqer::SealVoice::attackSeconds(own, 0.35f, get(p, "attack")); };
+            check(std::abs(dial->valueToProportionOfLength(dial->getValue()) - phoqer::SealVoice::attackPosition(own)) < 0.001, "ATTACK does not rest at the seal's own time");
+            drag(0);
+            check(get(p, "attack") == 0, "a click on ATTACK changed it");
+            drag(3);
+            check(time() > own && time() < own * 1.2f, "ATTACK turned right a little is not a little slower");
+            set(p, "attack", 0);
+            drag(-3);
+            check(time() < own && time() > own / 1.2f, "ATTACK turned left a little is not a little faster");
+            drag(-400);
+            check(time() < 0.0021f, "ATTACK all the way left is not 2 ms");
+            drag(400);
+            check(time() > 1.99f, "ATTACK all the way right is not 2 s");
+        }
+        set(p, "attack", 0);
+        p.getVoices().selectFreeVoice(0);
+        editor.reset();
+    }
     p.prepareToPlay(48000, 128);
     set(p, "space", 0); set(p, "detune", 0);
     juce::AudioBuffer<float> buffer(2, 128);

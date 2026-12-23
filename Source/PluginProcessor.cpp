@@ -57,6 +57,7 @@ PhoqerAudioProcessor::PhoqerAudioProcessor()
     arpGate = requireParameter(parameters, "arpGate");
     arpSwing = requireParameter(parameters, "arpSwing");
     arpOctaves = requireParameter(parameters, "arpOctaves");
+    attack = requireParameter(parameters, "attack");
 }
 
 std::atomic<float>* PhoqerAudioProcessor::requireParameter(
@@ -112,7 +113,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhoqerAudioProcessor::create
         juce::AudioParameterFloatAttributes().withLabel("st")));
     // The padlock beside it: WAIL rises to the bend and stays there.
     layout.add(std::make_unique<juce::AudioParameterBool>(ParameterId { "wailHold", 1 }, "WAIL HOLD", false));
-    // EDIT > BEND RANGE and EDIT > MOD WHEEL: how far the pitch wheel reaches, and which knob the mod wheel pushes.
+    // TOOLS > BEND RANGE and TOOLS > MOD WHEEL: how far the pitch wheel reaches, and which knob the mod wheel pushes.
     // Saved with the song; presets leave them alone.
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         ParameterId { "bendRange", 1 }, "BEND RANGE", juce::StringArray { "2 ST", "7 ST", "12 ST", "24 ST" }, 0,
@@ -179,6 +180,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhoqerAudioProcessor::create
     layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "arpSwing", 1 }, "KYRAX ARP SWING", makeRange(0.0f, 1.0f, 0.01f), 0.0f, fixed()));
     layout.add(std::make_unique<juce::AudioParameterInt>(ParameterId { "arpOctaves", 1 }, "KYRAX ARP OCTAVES", 1, 3, 1,
         juce::AudioParameterIntAttributes().withAutomatable(false).withLabel("oct")));
+    // ATTACK: 0 is the seal's own, so songs and presets made before it sound the same.
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "attack", 1 }, "ATTACK", makeRange(0.0f, 1.0f, 0.001f), 0.0f));
     return layout;
 }
 
@@ -307,6 +310,7 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     macros.space = space->load(std::memory_order_relaxed);
     macros.tide = tide->load(std::memory_order_relaxed);
     macros.detune = detune->load(std::memory_order_relaxed);
+    macros.attack = attack->load(std::memory_order_relaxed);
     macros.character = static_cast<phoqer::SealCharacter>(
         std::clamp(static_cast<int>(std::lround(character->load(std::memory_order_relaxed))), 0, 2));
     macros.behaviorMode = static_cast<phoqer::BehaviourMode>(
@@ -474,7 +478,7 @@ void PhoqerAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             for (const auto* id : { "standaloneTempo", "glide", "wailBend", "wailHold", "bendRange", "modTarget", "mono", "metronomeEnabled", "metronomeVolume", "metronomeBeats", "metronomeAccent",
                                   "metronomeSound", "countIn", "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1",
                                   "nitroLevel2", "nitroLevel3", "nitroWidth", "nitroStrum", "nitroDetune",
-                                  "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" })
+                                  "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves", "attack" })
                 if (! restored.getChildWithProperty("id", id).isValid())
                 {
                     auto* p = parameters.getParameter(id);

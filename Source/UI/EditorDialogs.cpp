@@ -60,7 +60,7 @@ void PhoqerView::showShortcuts()
                    "[CTRL]+[Y]|REDO",
                    "[CTRL]+[S]|SAVE A PRESET",
                    "[CTRL]+[O]|OPEN A PRESET",
-                   "[ALT]+[E] [V] [P] [H]|OPEN A MENU" };
+                   "[ALT]+[E] [V] [P] [T] [H]|OPEN A MENU" };
     play.addArray(spec.lines);
     spec.lines = play;
     showDialog(std::move(spec));
@@ -77,9 +77,11 @@ void PhoqerView::showGuide()
                    "AIR|BREATH, FROM NONE AT ALL",
                    "BARK|ATTACK AND GROWL: A SOFT SWELL TO A HARD HIT",
                    "SPACE|REVERB: DRY TO A BIG DARK CAVE",
+                   "ATTACK|NOTE START, 2 MS TO 2 S. DOUBLE-CLICK: THE SEAL'S OWN",
                    "VOWEL|OO, OH, AH, EH, EE",
                    "DETUNE|WIDTH: ONE VOICE TO A WIDE DOUBLE",
                    "TIDE|EXPRESSION: A STRAIGHT NOTE TO SCOOPS AND VIBRATO",
+                   "GLIDE|0 TO 2 S: A NOTE PLAYED OVER A HELD ONE SLIDES IN",
                    "OUTPUT|THE LEVEL",
                    "#MODES",
                    "CALL|ONE CALL PER NOTE",
@@ -88,7 +90,7 @@ void PhoqerView::showGuide()
                    "WAIL|A LONG GLIDE UP AND BACK",
                    "MURMUR|A MUTTERED, CLOSED-MOUTH HUM",
                    "#METRONOME (STANDALONE APP)",
-                   "SWITCH|ABOVE THE SMALL KNOBS, BESIDE REC: THE CLICK ON / OFF; NEVER IN WAV TAKES",
+                   "SWITCH|ABOVE THE SMALL KNOBS: THE CLICK ON / OFF; NEVER IN WAV TAKES",
                    "BPM|CLICK IT TO OPEN METRO.EXE; CLICK THE BPM THERE TO TYPE A TEMPO",
                    "SETTINGS|VOLUME, BEATS PER BAR, ACCENT ON BEAT 1, SOUND",
                    "COUNT-IN|1 OR 2 BARS OF CLICKS BEFORE REC STARTS",

@@ -31,6 +31,16 @@ public:
     void pitchWheelMoved(int newPitchWheelValue) noexcept;
     void renderNextBlock(AudioBuffer& output, int startSample, int numSamples);
 
+    // How long a note takes to swell in. ATTACK at 0 is the seal's own attack, which BARK makes up to twice as slow or
+    // four times as fast; the rest of the knob is 2 ms to 2 s, the same on every seal. The mixer shows this too.
+    static float attackSeconds(float own, float bark, float attack) noexcept
+    {
+        if (attack < 0.0005f) return own * std::exp2((0.35f - bark) * 3.0f);
+        return 0.002f * std::pow(1000.0f, attack);
+    }
+    // The other way round: where on the knob a time sits, so ATTACK can rest at the seal's own.
+    static float attackPosition(float seconds) noexcept { return clamp(0.0f, 1.0f, std::log(seconds / 0.002f) / std::log(1000.0f)); }
+
     bool isActive() const noexcept { return active; }
     bool matchesNote(int midiChannel, int midiNoteNumber) const noexcept
     {
@@ -108,6 +118,7 @@ private:
     double thumpPhase = 0.0;      // the kick under the attack
     double vibratoPhase = 0.0;    // TIDE's vibrato, above 0.4
     float barkScale = 1.0f;       // BARK at note-on: how hard the punch and the kick hit
+    float gestureScale = 1.0f, thumpScale = 1.0f, attackGain = 1.0f;     // what a moved ATTACK does to the onset (1: its own)
     float polish = 0.0f;          // one-pole low-pass state: takes the digital fizz off the top
     float polishCoefficient = 1.0f;
     SmoothedRandom mutter;        // MURMUR's syllables

@@ -49,7 +49,7 @@ meter atomics, and normalized face telemetry. The audio callback never calls UI,
 filesystem, or message-thread code.
 
 Stable parameter IDs are `boom`, `air`, `bark`, `vowel`, `space`, `tide`, `detune`,
-`output`, `character`, `behavior` and `glide`. The standalone app adds `standaloneTempo`,
+`output`, `character`, `behavior`, `glide` and `attack`. The standalone app adds `standaloneTempo`,
 `metronomeEnabled`, `metronomeVolume`, `metronomeBeats`, `metronomeAccent`, `metronomeSound` and
 `countIn`; these are not automatable and presets never touch them. Sessions saved before a
 parameter existed load it at its default. The `space` ID is displayed as REVERB. CHARACTER
@@ -84,8 +84,9 @@ standalone-only settings are not automatable, MIDI overflow, PANIC, and the metr
 rates and block sizes, tempo changes, volume, sounds, accent, and a count-in that REC does not record); given an output
 folder it also runs the 160-case preset audit and exports WAV excerpts. With
 `PHOQER_BUILD_HOST_CHECKS=ON`, `PHOQERVst3HostChecks <bundle> <report.json>` loads the built
-VST3 in a JUCE host and checks recall, instance isolation, editor recreation, host tempo and
-a 300-case character/mode/rate/block matrix. Neither replaces listening in a real DAW.
+VST3 in a JUCE host and checks MIDI controllers, ATTACK, playing while the window and the knobs move,
+recall, instance isolation, editor recreation, host tempo and a 300-case character/mode/rate/block
+matrix. On a Mac, `AudioUnit:Synths/aumu,Phqr,Lwnx` as the bundle runs the first three on the AU. Neither replaces listening in a real DAW.
 
 Validate the complete VST3 bundle with Steinberg's validator before distributing it. Test
 VST3 and Standalone at 44.1, 48, 88.2, and 96 kHz with block sizes including 32, 64, 128,

@@ -72,6 +72,7 @@ struct MacroState
     float space = 0.2f;
     float tide = 0.25f;
     float detune = 0.0f;
+    float attack = 0.0f;         // 0 the seal's own attack, above it 2 ms to 2 s
     SealCharacter character = defaultSealCharacter;
     BehaviourMode behaviorMode = BehaviourMode::call;
     float tempoBpm = 120.0f;     // the host's tempo; HONK, BARK and WAIL keep time with it

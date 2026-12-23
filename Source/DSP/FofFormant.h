@@ -25,8 +25,6 @@ namespace phoqer
 class FofFormant
 {
 public:
-    static constexpr int attackSlots = 8;
-
     void prepare(double newSampleRate) noexcept
     {
         sampleRate = newSampleRate;
@@ -36,17 +34,19 @@ public:
     void reset() noexcept
     {
         tail.reset();
-        busyGrains = 0;
-        for (auto& grain : attack)
-        {
-            grain.busy = false;
-            grain.age = 0;
-            grain.carrier.reset();
-            grain.skirt.reset();
-        }
+        for (auto& carrier : carriers) carrier.reset();
     }
 
-    void trigger(const FormantSpec& spec, double periodSamples, double skirtSeconds,
+    // Makes room for a new cycle's grain, whether or not this band then plays one.
+    void open(const CycleSkirts::Cycle& cycle) noexcept
+    {
+        auto& carrier = carriers[static_cast<size_t>(cycle.slot)];
+        if (cycle.folded != 0.0f) tail.addScaled(cycle.folded, carrier);
+        carrier.reset();
+    }
+
+    // Starts the grain of a cycle that has been opened.
+    void trigger(const FormantSpec& spec, double periodSamples, const CycleSkirts::Cycle& cycle,
                  float amplitude, double offsetSamples = 0.0) noexcept
     {
         const auto nyquist = sampleRate * 0.5;
@@ -61,77 +61,35 @@ public:
         // scaling by (1 - r^period) holds loudness constant as pitch and
         // bandwidth change.
         const auto normalisation = 1.0 - std::pow(radius, periodSamples);
-
-        auto riseSamples = static_cast<int>(skirtSeconds * sampleRate);
-        if (riseSamples < 1)
-            riseSamples = 1;
-
         const auto gain = amplitude * spec.gain * static_cast<float>(normalisation);
         tail.setPole(radius, omega);
 
-        auto slot = -1;
-        for (int index = 0; index < attackSlots; ++index)
-            if (! attack[static_cast<size_t>(index)].busy)
-            {
-                slot = index;
-                break;
-            }
-
-        if (slot < 0)
-        {
-            // Every slot busy: retire the oldest grain by folding its current,
-            // skirted state into the tail. The output is continuous across that
-            // sample; the grain simply stops widening and carries on decaying.
-            auto oldest = 0;
-            for (int index = 1; index < attackSlots; ++index)
-                if (attack[static_cast<size_t>(index)].age > attack[static_cast<size_t>(oldest)].age)
-                    oldest = index;
-            auto& victim = attack[static_cast<size_t>(oldest)];
-            tail.addScaled(victim.skirtValue(), victim.carrier);
-            victim.busy = false;
-            slot = oldest;
-        }
-        else
-            ++busyGrains;     // a retired victim's slot is reused, so the count only grows here
-        attack[static_cast<size_t>(slot)].start(radius, omega, pi<double> / riseSamples,
-                                                riseSamples, gain, offsetSamples);
+        // The carrier: decaying, its amplitude and phase baked in, begun offsetSamples along like its skirt.
+        auto& carrier = carriers[static_cast<size_t>(cycle.slot)];
+        carrier.poleReal = tail.poleReal;
+        carrier.poleImaginary = tail.poleImaginary;
+        const auto decayed = static_cast<double>(gain) * std::pow(radius, offsetSamples);
+        carrier.real = static_cast<float>(decayed * std::cos(omega * offsetSamples));
+        carrier.imaginary = static_cast<float>(decayed * std::sin(omega * offsetSamples));
     }
 
-    float process() noexcept
+    float process(const CycleSkirts& skirts) noexcept
     {
         // Advance the tail first, so a grain retiring this sample is not
         // advanced twice on its retirement sample.
         tail.advance();
         auto sum = tail.imaginary;
-
-        // Most samples have no grain in its skirt at all: a skirt lasts about 1.5 ms of a period.
-        // Only the slots that were busy are visited, in slot order, and the loop ends at the last one.
-        int toVisit = busyGrains;
-        for (auto& grain : attack)
+        for (const auto& skirt : skirts)
         {
-            if (toVisit == 0)
-                break;
-            if (! grain.busy)
-                continue;
-            --toVisit;
-
-            grain.carrier.advance();
-            grain.skirt.advance();
-            ++grain.age;
-
-            if (grain.age >= grain.riseSamples)
+            auto& carrier = carriers[static_cast<size_t>(skirt.slot)];
+            carrier.advance();
+            sum += skirt.level * carrier.imaginary;
+            if (skirt.complete)
             {
-                sum += grain.carrier.imaginary;      // the skirt has reached 1
-                tail.addScaled(1.0f, grain.carrier);
-                grain.busy = false;
-                --busyGrains;
-            }
-            else
-            {
-                sum += grain.skirtValue() * grain.carrier.imaginary;
+                tail.addScaled(1.0f, carrier);
+                carrier.reset();
             }
         }
-
         return sum;     // a non-finite value is caught once per voice, after all the bands (SealVoice)
     }
 
@@ -139,16 +97,15 @@ public:
     {
         if (! tail.isQuiescent())
             return false;
-        for (const auto& grain : attack)
-            if (grain.busy)
+        for (const auto& carrier : carriers)
+            if (! carrier.isQuiescent())
                 return false;
         return true;
     }
 
 private:
     ComplexResonator tail;
-    std::array<AttackGrain, attackSlots> attack {};
-    int busyGrains = 0;
+    std::array<ComplexResonator, CycleSkirts::slots> carriers {};     // the grains still inside their skirts
     double sampleRate = 44100.0;
 };
 }

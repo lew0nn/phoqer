@@ -70,7 +70,8 @@ juce::StringArray PresetLibrary::parameterIds()
 {
     return { "character", "behavior", "boom", "air", "bark", "space", "vowel", "detune", "tide", "glide", "wailBend", "wailHold", "mono",
              "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1", "nitroLevel2", "nitroLevel3",
-             "nitroWidth", "nitroStrum", "nitroDetune", "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" };
+             "nitroWidth", "nitroStrum", "nitroDetune", "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves",
+             "attack" };
 }
 
 void PresetLibrary::refresh()
@@ -141,7 +142,7 @@ void PresetLibrary::apply(const Preset& p)
 {
     for (const auto* id : { "glide", "wailBend", "wailHold", "mono", "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1",
                             "nitroLevel2", "nitroLevel3", "nitroWidth", "nitroStrum", "nitroDetune",
-                            "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" })     // older presets predate these: the default, not the last one
+                            "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves", "attack" })     // older presets predate these: the default, not the last one
         if (p.values.find(id) == p.values.end())
             if (auto* param = state.getParameter(id))
             {

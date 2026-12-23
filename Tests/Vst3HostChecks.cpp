@@ -1,7 +1,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace
@@ -27,17 +29,20 @@ struct Head final : juce::AudioPlayHead
 };
 struct Factory
 {
-    juce::VST3PluginFormat format;
+    std::unique_ptr<juce::AudioPluginFormat> format = std::make_unique<juce::VST3PluginFormat>();
     juce::OwnedArray<juce::PluginDescription> descriptions;
     explicit Factory(const juce::String& path)
     {
-        format.findAllTypesForFile(descriptions, path);
-        check(descriptions.size() == 1 && descriptions[0]->isInstrument, "VST3 scan failed");
+       #if JUCE_MAC
+        if (path.startsWith("AudioUnit:")) format = std::make_unique<juce::AudioUnitPluginFormat>();
+       #endif
+        format->findAllTypesForFile(descriptions, path);
+        check(descriptions.size() == 1 && descriptions[0]->isInstrument, "plug-in scan failed");
     }
     std::unique_ptr<juce::AudioPluginInstance> make(double rate = 48000, int block = 512)
     {
         juce::String error;
-        auto p = format.createInstanceFromDescription(*descriptions[0], rate, block, error);
+        auto p = format->createInstanceFromDescription(*descriptions[0], rate, block, error);
         if (! p) throw std::runtime_error(error.toStdString());
         p->setRateAndBufferSizeDetails(rate, block);
         p->prepareToPlay(rate, block);
@@ -174,6 +179,108 @@ void matrix(Factory& factory, const juce::File& report)
     check(report.replaceWithText(juce::JSON::toString(juce::var(rows))), "cannot save host report");
     std::cout << "VST3_MATRIX_OK: 300 character/mode/rate/block cases\n";
 }
+
+// 3 s of C3 from a fresh instance: controllers sent before the note and at 1.5 s, the key let go at 0.6 s or never.
+std::vector<float> play(Factory& factory, std::vector<juce::MidiMessage> before, bool keyUp = false, std::vector<juce::MidiMessage> later = {},
+                        float seal = 0.0f, float attack = 0.0f)
+{
+    auto p = factory.make();
+    set(*p, "CHARACTER", seal); set(*p, "ATTACK", attack);
+    juce::AudioBuffer<float> buffer(2, 480);
+    std::vector<float> out;
+    for (int block = 0; block < 300; ++block)
+    {
+        juce::MidiBuffer midi;
+        if (block == 0) for (auto& m : before) midi.addEvent(m, 0);
+        if (block == 2) midi.addEvent(juce::MidiMessage::noteOn(1, 48, 0.8f), 0);
+        if (block == 60 && keyUp) midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+        if (block == 150) for (auto& m : later) midi.addEvent(m, 0);
+        render(*p, buffer, midi);
+        out.insert(out.end(), buffer.getReadPointer(0), buffer.getReadPointer(0) + 480);
+    }
+    p->releaseResources();
+    return out;
+}
+float peakBetween(const std::vector<float>& x, int fromBlock, int toBlock)
+{
+    float peak = 0;
+    for (int i = fromBlock * 480; i < toBlock * 480; ++i) peak = std::max(peak, std::abs(x[static_cast<size_t>(i)]));
+    return peak;
+}
+
+// The DAW's pitch wheel, mod wheel, pedal and all-notes-off must reach the engine (no VST3 before 1.1.4 got them).
+void midiControllers(Factory& factory)
+{
+    using M = juce::MidiMessage;
+    const auto plain = play(factory, {});
+    check(play(factory, {}) == plain, "the same note twice differs, so the controller checks mean nothing");
+    check(play(factory, { M::pitchWheel(1, 16383) }) != plain, "the pitch wheel does nothing");
+    check(play(factory, { M::controllerEvent(1, 1, 127) }) != plain, "the mod wheel does nothing");
+    check(play(factory, { M::controllerEvent(1, 74, 20) }) == plain, "an unused controller changes the sound");
+    const auto pedal = play(factory, { M::controllerEvent(1, 64, 127) }, true, { M::controllerEvent(1, 64, 0) });
+    check(peakBetween(pedal, 110, 150) > 0.02f, "the pedal does not hold a note");
+    check(peakBetween(pedal, 270, 300) < 0.001f, "the pedal does not let go");
+    check(peakBetween(play(factory, {}, false, { M::allNotesOff(1) }), 270, 300) < 0.001f, "all notes off does not stop a note");
+    std::cout << "HOST_MIDI_CONTROLLERS_OK\n";
+}
+
+// ATTACK through the host, on each free seal: fast is loud at once, slow is still quiet after 100 ms.
+void attackKnob(Factory& factory)
+{
+    for (float seal : { 0.0f, 0.5f, 1.0f })
+    {
+        const auto fast = play(factory, {}, false, {}, seal, 0.02f), slow = play(factory, {}, false, {}, seal, 1.0f);
+        check(peakBetween(fast, 2, 14) > 4.0f * peakBetween(slow, 2, 14), "ATTACK does nothing");
+        check(peakBetween(slow, 200, 300) > 0.01f, "a slow ATTACK never arrives");
+    }
+    std::cout << "HOST_ATTACK_OK\n";
+}
+
+// A sound thread plays for 10 s while the message thread turns knobs, saves, loads and opens the window.
+void busyHost(Factory& factory)
+{
+    auto p = factory.make(48000, 256);
+    std::atomic<bool> stop { false }, bad { false };
+    std::atomic<int> blocks { 0 };
+    std::thread audio([&]
+    {
+        juce::Random random(3);
+        juce::AudioBuffer<float> buffer(2, 256);
+        while (! stop)
+        {
+            juce::MidiBuffer midi;
+            if (random.nextInt(12) == 0) midi.addEvent(juce::MidiMessage::noteOn(1, 36 + random.nextInt(40), 0.8f), random.nextInt(256));
+            if (random.nextInt(14) == 0) midi.addEvent(juce::MidiMessage::allNotesOff(1), 255);
+            try { render(*p, buffer, midi); } catch (const std::exception&) { bad = true; }
+            ++blocks;
+            juce::Thread::sleep(2);
+        }
+    });
+    juce::Random random(5);
+    juce::MemoryBlock state;
+    for (int window = 0; window < 20; ++window)
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditorIfNeeded());
+        juce::Component host;
+        host.setBounds(-6000, -6000, editor->getWidth(), editor->getHeight());
+        host.addAndMakeVisible(*editor);
+        host.setVisible(true);
+        host.addToDesktop(juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresKeyPresses);
+        for (int i = 0; i < 12; ++i)
+        {
+            for (const char* name : { "ATTACK", "DETUNE", "VOWEL", "BARK", "REVERB", "CHARACTER", "BEHAVIOR", "GLIDE", "MONO" })
+                set(*p, name, random.nextFloat());
+            if (i % 4 == 0) { state.reset(); p->getStateInformation(state); }
+            if (i % 6 == 5) p->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
+        }
+    }
+    stop = true;
+    audio.join();
+    check(! bad && blocks > 500, "playing while the window and the knobs move went wrong");
+    p->releaseResources();
+    std::cout << "HOST_BUSY_OK: " << blocks << " blocks\n";
+}
 }
 
 // What a DAW's automation list gets: the 18 KYRAX settings are named KYRAX, and only YAP, ARP and NITRO can be automated.
@@ -199,8 +306,12 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     try
     {
-        if (argc != 3) { std::cerr << "usage: PHOQERVst3HostChecks <bundle> <report.json>\n"; return 2; }
+        if (argc != 3) { std::cerr << "usage: PHOQERVst3HostChecks <PHOQER.vst3, or AudioUnit:... on a Mac> <report.json>\n"; return 2; }
         Factory factory(juce::String::fromUTF8(argv[1]));
+        midiControllers(factory);
+        attackKnob(factory);
+        busyHost(factory);
+        if (juce::String(argv[1]).startsWith("AudioUnit:")) { std::cout << "AU_HOST_CHECKS_OK\n"; return 0; }
         kyraxAutomation(factory);
         recallAndInstances(factory);
         tempo(factory);

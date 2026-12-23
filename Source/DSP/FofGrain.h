@@ -2,6 +2,8 @@
 
 #include "../Core/DspPrimitives.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace phoqer
@@ -47,35 +49,82 @@ struct ComplexResonator
     bool isQuiescent() const noexcept { return real == 0.0f && imaginary == 0.0f; }
 };
 
-// A grain that is still inside its raised-cosine attack skirt. Once the skirt
-// completes, the grain is a pure exponential sharing its band's pole, so it is
-// folded into the band's single tail accumulator and its slot is freed.
-struct AttackGrain
+// The attack skirts of the last few cycles: a raised cosine from 0 to 1 over each grain's rise. Every band starts a
+// cycle's grain on the same tick with the same skirt, so the skirts are kept here once and the bands share them.
+// Once a skirt completes, its grains are pure exponentials sharing their band's pole, so each band folds its grain
+// into its single tail accumulator and the slot is free again.
+class CycleSkirts
 {
-    ComplexResonator carrier;   // decaying, amplitude and phase baked in
-    ComplexResonator skirt;     // undamped rotator, radius exactly 1
-    int age = 0;
-    int riseSamples = 1;
-    bool busy = false;
+public:
+    static constexpr int slots = 8;
 
-    // offset: how far, in samples (0 to 1), the grain already is past its start: both rotations
-    // begin that far along, so a cycle that began between two samples is heard where it began.
-    void start(double radius, double omega, double skirtRadians,
-               int newRiseSamples, float amplitude, double offset = 0.0) noexcept
+    // A cycle's slot. When all are busy it is the oldest cycle's: folded is how far that one's skirt had come (else 0).
+    struct Cycle { int slot = 0; float folded = 0.0f; };
+
+    void reset() noexcept
     {
-        carrier.setPole(radius, omega);
-        const auto decayed = static_cast<double>(amplitude) * std::pow(radius, offset);
-        carrier.real = static_cast<float>(decayed * std::cos(omega * offset));
-        carrier.imaginary = static_cast<float>(decayed * std::sin(omega * offset));
-        skirt.setPole(1.0, skirtRadians);
-        skirt.real = static_cast<float>(std::cos(skirtRadians * offset));
-        skirt.imaginary = static_cast<float>(std::sin(skirtRadians * offset));
-        riseSamples = newRiseSamples > 0 ? newRiseSamples : 1;
-        age = 0;
-        busy = true;
+        for (auto& skirt : skirts) skirt = {};
+        count = 0;
     }
 
-    // Raised cosine from 0 to 1 across the rise: 0.5 * (1 - cos(pi * age / rise)).
-    float skirtValue() const noexcept { return 0.5f * (1.0f - skirt.real); }
+    // offset: how far, in samples (0 to 1), the grains already are past their start: the rotations begin that far
+    // along, so a cycle that began between two samples is heard where it began.
+    Cycle begin(double seconds, double sampleRate, double offset) noexcept
+    {
+        Cycle cycle { -1, 0.0f };
+        for (int index = 0; index < slots && cycle.slot < 0; ++index)
+            if (! skirts[static_cast<size_t>(index)].busy) cycle.slot = index;
+        if (cycle.slot < 0)
+        {
+            // Every slot busy: the oldest cycle's grains are folded into the tails in their current, skirted state.
+            // The output is continuous across that sample; the grains simply stop widening and carry on decaying.
+            cycle.slot = 0;
+            for (int index = 1; index < slots; ++index)
+                if (skirts[static_cast<size_t>(index)].age > skirts[static_cast<size_t>(cycle.slot)].age) cycle.slot = index;
+            cycle.folded = skirts[static_cast<size_t>(cycle.slot)].value();
+        }
+        auto& skirt = skirts[static_cast<size_t>(cycle.slot)];
+        skirt.riseSamples = std::max(1, static_cast<int>(seconds * sampleRate));
+        const auto radians = pi<double> / skirt.riseSamples;
+        skirt.rotator.setPole(1.0, radians);     // undamped, radius exactly 1
+        skirt.rotator.real = static_cast<float>(std::cos(radians * offset));
+        skirt.rotator.imaginary = static_cast<float>(std::sin(radians * offset));
+        skirt.age = 0;
+        skirt.busy = true;
+        return cycle;
+    }
+
+    // Once a sample, before the bands. The skirts under way are then listed in slot order: slot, level, and whether
+    // it completed on this sample (it does so for every band, and its slot is free from the next one).
+    void advance() noexcept
+    {
+        count = 0;
+        for (int index = 0; index < slots; ++index)
+        {
+            auto& skirt = skirts[static_cast<size_t>(index)];
+            if (! skirt.busy) continue;
+            skirt.rotator.advance();
+            const bool complete = ++skirt.age >= skirt.riseSamples;
+            if (complete) skirt.busy = false;
+            underWay[static_cast<size_t>(count++)] = { index, complete ? 1.0f : skirt.value(), complete };
+        }
+    }
+
+    struct UnderWay { int slot = 0; float level = 0.0f; bool complete = false; };
+    const UnderWay* begin() const noexcept { return underWay.data(); }
+    const UnderWay* end() const noexcept { return underWay.data() + count; }
+
+private:
+    struct Skirt
+    {
+        ComplexResonator rotator;
+        int age = 0;
+        int riseSamples = 1;
+        bool busy = false;
+        float value() const noexcept { return 0.5f * (1.0f - rotator.real); }     // 0.5 * (1 - cos(pi * age / rise))
+    };
+    std::array<Skirt, slots> skirts {};
+    std::array<UnderWay, slots> underWay {};
+    int count = 0;
 };
 }

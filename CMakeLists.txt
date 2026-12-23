@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-set(PHOQER_VERSION "1.1.3" CACHE STRING "PHOQER version")
+set(PHOQER_VERSION "1.1.4" CACHE STRING "PHOQER version")
 project(PHOQER VERSION ${PHOQER_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -172,7 +172,7 @@ target_compile_definitions(PHOQER PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=1)
 
 target_link_libraries(PHOQER PRIVATE
     PHOQER_UIAssets
@@ -231,8 +231,11 @@ if(PHOQER_BUILD_HOST_CHECKS)
     juce_add_console_app(PHOQERVst3HostChecks PRODUCT_NAME "PHOQER VST3 Host Checks")
     target_sources(PHOQERVst3HostChecks PRIVATE Tests/Vst3HostChecks.cpp)
     target_include_directories(PHOQERVst3HostChecks PRIVATE Source)
-    target_compile_definitions(PHOQERVst3HostChecks PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(PHOQERVst3HostChecks PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_PLUGINHOST_LV2=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(PHOQERVst3HostChecks PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    if(APPLE)
+        target_link_libraries(PHOQERVst3HostChecks PRIVATE "-framework CoreAudioKit")     # AU hosting
+    endif()
 endif()
 if(PHOQER_BUILD_VISUAL_ACCEPTANCE)
     juce_add_console_app(PHOQERPluginChecks PRODUCT_NAME "PHOQER Plugin Checks")

@@ -35,16 +35,6 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
             m.addSeparator();
             addItem(m, "COPY SETTINGS", id++, true, false, {}, [this] { copySettings(); });
             addItem(m, "PASTE SETTINGS", id++, true, false, {}, [this] { pasteSettings(); });
-            m.addSeparator();
-            addItem(m, monoOn() ? "PLAY: MONO" : "PLAY: POLY", id++, true, false, isStandalone() ? "M" : "", [this] { toggleMono(); });
-            m.addSubMenu("BEND RANGE", choiceMenu("bendRange", { "\xc2\xb1" "2 SEMITONES", "\xc2\xb1" "7 SEMITONES", "\xc2\xb1" "12 SEMITONES", "\xc2\xb1" "24 SEMITONES" },
-                                                  Win98LookAndFeel::radioIdFirst + 50));
-            m.addSubMenu("MOD WHEEL", choiceMenu("modTarget", { "TIDE", "VOWEL", "BARK", "AIR" }, Win98LookAndFeel::radioIdFirst + 60));
-            m.addSeparator();
-            addItem(m, "PANIC (ALL NOTES OFF)", id++, true, false, {}, [this] { panic(); });
-            m.addSeparator();
-            addItem(m, "AUDIO/MIDI SETUP...", id++, windowControls.audioSettings != nullptr, false, {},
-                    [this] { if (windowControls.audioSettings) windowControls.audioSettings(); });
             break;
 
         case 1:    // VIEW
@@ -73,7 +63,19 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
             addPresetItems(m);
             break;
 
-        case 3:    // HELP
+        case 3:    // TOOLS: how the keys play, PANIC, and the audio setup last
+            addItem(m, monoOn() ? "PLAY: MONO" : "PLAY: POLY", id++, true, false, isStandalone() ? "M" : "", [this] { toggleMono(); });
+            m.addSubMenu("BEND RANGE", choiceMenu("bendRange", { "\xc2\xb1" "2 SEMITONES", "\xc2\xb1" "7 SEMITONES", "\xc2\xb1" "12 SEMITONES", "\xc2\xb1" "24 SEMITONES" },
+                                                  Win98LookAndFeel::radioIdFirst + 50));
+            m.addSubMenu("MOD WHEEL", choiceMenu("modTarget", { "TIDE", "VOWEL", "BARK", "AIR" }, Win98LookAndFeel::radioIdFirst + 60));
+            m.addSeparator();
+            addItem(m, "PANIC (ALL NOTES OFF)", id++, true, false, {}, [this] { panic(); });
+            m.addSeparator();
+            addItem(m, "AUDIO/MIDI SETUP...", id++, windowControls.audioSettings != nullptr, false, {},
+                    [this] { if (windowControls.audioSettings) windowControls.audioSettings(); });
+            break;
+
+        case 4:    // HELP
             addItem(m, "KEYBOARD SHORTCUTS...", id++, true, false, {}, [this] { showShortcuts(); });
             addItem(m, "CONTROLS GUIDE...", id++, true, false, {}, [this] { showGuide(); });
             m.addSeparator();
@@ -129,7 +131,7 @@ void PhoqerView::resetKnobs()
 {
     history.performAsOne([this]
     {
-        for (const auto* id : { "boom", "air", "bark", "space", "vowel", "detune", "tide", "glide", "output" })
+        for (const auto* id : { "boom", "air", "bark", "space", "attack", "vowel", "detune", "tide", "glide", "output" })
         {
             auto& p = parameterFor(processor.getParameters(), id);
             p.beginChangeGesture();

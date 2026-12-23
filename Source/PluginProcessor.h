@@ -48,7 +48,7 @@ public:
 
     // Notes played from the editor's on-screen piano and computer keyboard; merged into each block.
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
-    // EDIT > PANIC: every voice on every channel is released at the start of the next block.
+    // TOOLS > PANIC: every voice on every channel is released at the start of the next block.
     void panic() noexcept { panicRequested.store(true, std::memory_order_relaxed); }
     // The UI secret: fed, the seal sings the fish; overfed, it belches.
     void feedSeal(bool overfed = false) noexcept
@@ -140,6 +140,7 @@ private:
     std::atomic<float>* arpGate = nullptr;
     std::atomic<float>* arpSwing = nullptr;
     std::atomic<float>* arpOctaves = nullptr;
+    std::atomic<float>* attack = nullptr;
     VoiceSelection voices { *this, parameters };     // after the parameters it reads
     // A song's voice choice restored off the main thread (some hosts load songs on a worker thread)
     // waits here and is applied on the main thread, where the licence and voice files are read.

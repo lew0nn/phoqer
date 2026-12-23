@@ -343,7 +343,10 @@ void PhoqerView::paintUpdate(juce::Graphics& g)
             break;
         case UpdateStage::offline:
             head("COULDN'T CHECK FOR UPDATES");
-            if (checkProblem == updates::Found::Problem::missing) lines({ "LEWONN.COM ANSWERED, BUT THE", "UPDATE FILE WASN'T THERE.", "TRY AGAIN LATER." }, 58.0f);
+            // Another update address is set on this computer: naming LEWONN.COM would send the player the wrong way.
+            if (juce::SystemStats::getEnvironmentVariable("PHOQER_UPDATE_URL", {}).isNotEmpty())
+                lines({ "THE UPDATE ADDRESS SET ON THIS", "COMPUTER DOESN'T WORK. REMOVE", "PHOQER_UPDATE_URL TO FIX IT." }, 58.0f);
+            else if (checkProblem == updates::Found::Problem::missing) lines({ "LEWONN.COM ANSWERED, BUT THE", "UPDATE FILE WASN'T THERE.", "TRY AGAIN LATER." }, 58.0f);
             else if (checkProblem == updates::Found::Problem::unreadable) lines({ "THE UPDATE FILE COULDN'T BE READ.", "TRY AGAIN LATER." }, 58.0f);
             else lines({ "LEWONN.COM DIDN'T ANSWER.", "ARE YOU ONLINE?" }, 58.0f);
             break;

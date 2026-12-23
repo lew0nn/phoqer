@@ -621,6 +621,7 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     wheeled += modWheel * (1.0f - wheeled);
     macros.bendRange = clamp(0.0f, 24.0f, inputMacros.bendRange);
     macros.detune = clamp(0.0f, 1.0f, inputMacros.detune);
+    macros.attack = clamp(0.0f, 1.0f, inputMacros.attack);
     macros.character = activeCharacter;
     macros.tempoBpm = clamp(20.0f, 400.0f, inputMacros.tempoBpm);
     macros.glideMs = clamp(0.0f, 2000.0f, inputMacros.glideMs);

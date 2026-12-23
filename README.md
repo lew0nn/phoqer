@@ -9,7 +9,7 @@
 <p align="center"><strong>A seal you can play. A synthetic vocal instrument for Windows and macOS.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/lew0nn/phoqer/releases/tag/v1.1.3"><img alt="Version 1.1.3" src="https://img.shields.io/badge/version-1.1.3-FF9F1C?style=flat-square&amp;labelColor=322412"></a>
+  <a href="https://github.com/lew0nn/phoqer/releases/tag/v1.1.4"><img alt="Version 1.1.4" src="https://img.shields.io/badge/version-1.1.4-FF9F1C?style=flat-square&amp;labelColor=322412"></a>
   <a href="#download"><img alt="Windows and macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-FF792F?style=flat-square&amp;labelColor=321F15"></a>
   <a href="#download"><img alt="VST3, AU and standalone" src="https://img.shields.io/badge/formats-VST3%20%7C%20AU%20%7C%20Standalone-FF5342?style=flat-square&amp;labelColor=321A17"></a>
   <a href="https://github.com/juce-framework/JUCE/releases/tag/8.0.17-security"><img alt="JUCE 8.0.17-security" src="https://img.shields.io/badge/JUCE-8.0.17--security-FF2D55?style=flat-square&amp;labelColor=32141A"></a>
@@ -45,28 +45,28 @@ none of them are in the instrument.
 
 ## Download
 
-### [Windows installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-Windows-x64-Setup.exe)
+### [Windows installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-Windows-x64-Setup.exe)
 
 Installs the VST3 plug-in, the standalone app, or both.
 
-### [MSI installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-Windows-x64.msi)
+### [MSI installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-Windows-x64.msi)
 
 Installs both in one step, for managed or scripted installs.
 
-### [VST3 for Windows](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-Windows-x64-VST3.zip)
+### [VST3 for Windows](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-Windows-x64-VST3.zip)
 
 The complete `PHOQER.vst3` bundle for Windows x64 hosts.
 
-### [Standalone for Windows](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-Windows-x64-Standalone.exe)
+### [Standalone for Windows](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-Windows-x64-Standalone.exe)
 
-One file that runs PHOQER without a DAW; audio and MIDI devices are set from its EDIT menu.
+One file that runs PHOQER without a DAW; audio and MIDI devices are set from its TOOLS menu.
 
-### [macOS installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-macOS.dmg)
+### [macOS installer](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-macOS.dmg)
 
 One installer for the AU, the VST3 and the standalone app; Customize lets you leave any of them out.
 Universal (Apple Silicon and Intel), macOS 10.13 or later.
 
-### [Source](https://github.com/lew0nn/phoqer/releases/download/v1.1.3/PHOQER-1.1.3-Source.zip)
+### [Source](https://github.com/lew0nn/phoqer/releases/download/v1.1.4/PHOQER-1.1.4-Source.zip)
 
 The source code with JUCE included, ready to build.
 
@@ -101,6 +101,8 @@ with all of PHOQER's moods, knobs and presets, and adds three things of its own:
 - **ARP** plays what you hold as an arpeggio, locked to your song's beat, with 16 steps you can draw.
 - **YAP** makes KYRAX talk: its mouth moves through vowels in time with your song.
 
+Right-click NITRO or ARP to open its settings.
+
 One key unlocks KYRAX on 3 of your computers. It needs the internet once, then plays offline for up to 14 days at
 a time. KYRAX's voice comes with the key, so it isn't in this repository or in the downloads; everything else in
 PHOQER stays free and open source.
@@ -129,14 +131,16 @@ How a held note behaves. HONK, BARK and WAIL keep time with your song.
 | AIR | Breath, from none at all |
 | BARK | Attack and growl: a soft swell to a hard hit |
 | SPACE | Reverb: dry to a big dark cave |
+| ATTACK | How fast a note starts, 2 ms to 2 s. It rests at the seal's own time; double-click goes back to it |
 | VOWEL | OO, OH, AH, EH, EE |
 | DETUNE | Width: one voice to a wide double |
 | TIDE | Expression: a straight note to scoops and vibrato |
 | GLIDE | 0 to 2 s: a note played over a held one slides in from its pitch; chords struck together don't slide |
 | OUTPUT | The level. A limiter holds the ceiling, so push it |
 
-MIDI: velocity, pitch bend (two semitones), the sustain pedal (CC 64), and the mod wheel (CC 1),
-which adds TIDE on top of the knob. Every knob can be automated.
+MIDI: velocity, pitch bend (two semitones; more in TOOLS ▸ BEND RANGE), the sustain pedal (CC 64),
+and the mod wheel (CC 1), which adds TIDE on top of the knob, or another knob picked in
+TOOLS ▸ MOD WHEEL. Every knob can be automated.
 
 <br>
 
@@ -248,11 +252,11 @@ Rescan plug-ins in the host.
 
 ### Standalone
 
-Run `PHOQER-1.1.3-Windows-x64-Standalone.exe` from anywhere. Audio and MIDI are set from EDIT ▸ AUDIO/MIDI SETUP.
+Run `PHOQER-1.1.4-Windows-x64-Standalone.exe` from anywhere. Audio and MIDI are set from TOOLS ▸ AUDIO/MIDI SETUP.
 
 ### macOS
 
-Open `PHOQER-1.1.3-macOS.dmg` and run `Install PHOQER.pkg`. It puts `PHOQER.app` in Applications and the AU and
+Open `PHOQER-1.1.4-macOS.dmg` and run `Install PHOQER.pkg`. It puts `PHOQER.app` in Applications and the AU and
 VST3 in `/Library/Audio/Plug-Ins`. If macOS says it can't check the installer, open System Settings, Privacy &
 Security, scroll down and press Open Anyway. Then rescan plug-ins in your host.
 
@@ -304,4 +308,4 @@ Make and release music with it however you like: no credit needed, no royalties.
 
 <p align="center">Bugs and sound ideas: <a href="https://github.com/lew0nn/phoqer/issues">Issues</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
-<p align="center"><strong>PHOQER 1.1.3 · LWNX DSP</strong></p>
+<p align="center"><strong>PHOQER 1.1.4 · LWNX DSP</strong></p>

@@ -34,6 +34,7 @@ public:
     void refreshLicence();                       // after a key is entered or removed
     phoqer::licence::Online& online() noexcept { return licenceOnline; }   // key checks run here, off the message thread
     juce::String loadedVoiceName() const;
+    phoqer::CharacterPreset loadedVoicePreset() const { const juce::SpinLock::ScopedLockType guard(voiceLock); return loadedData.preset; }   // for ATTACK's own time
     juce::String loadedVoiceHash() const;
     juce::String takeVoiceNotice();              // once: why a song's voice could not play
     juce::String captureVoiceSelection() const;
