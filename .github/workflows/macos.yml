@@ -94,3 +94,60 @@ jobs:
           cp -R build/PHOQER_artefacts/Release/AU/PHOQER.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu Phqr Lwnx
+
+      # Everything below tests what was just packaged; the release files above are not touched.
+      - name: Install the .pkg the way a user gets it
+        if: always()
+        run: |
+          rm -rf ~/Library/Audio/Plug-Ins/Components/PHOQER.component
+          sudo installer -pkg "dmg/Install PHOQER.pkg" -target /
+          killall -9 AudioComponentRegistrar || true
+          for f in /Applications/PHOQER.app /Library/Audio/Plug-Ins/Components/PHOQER.component /Library/Audio/Plug-Ins/VST3/PHOQER.vst3; do
+            codesign --verify --deep --strict "$f"; echo "$f $(plutil -extract CFBundleShortVersionString raw "$f/Contents/Info.plist")"
+          done
+          auval -v aumu Phqr Lwnx | tail -5
+
+      - name: Build the test programs
+        if: always()
+        run: |
+          cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+            -DPHOQER_BUILD_SANITY=ON -DPHOQER_BUILD_HOST_CHECKS=ON -DPHOQER_BUILD_VISUAL_ACCEPTANCE=ON
+          cmake --build build-tests --config Release -j"$(sysctl -n hw.ncpu)" -- -k \
+            PHOQERVst3HostChecks PHOQERCoreSanity PHOQERSoundPrint PHOQERLevels PHOQERPerformanceSanity PHOQERPluginChecks
+
+      - name: Run the tests, Apple Silicon and Intel
+        if: always()
+        timeout-minutes: 25
+        run: |
+          mkdir -p results; failed=0
+          for a in arm64 x86_64; do
+            t() { local n="$1-$a"; shift; if arch -$a "$@" > "results/$n.txt" 2>&1; then echo "PASS $n"; else echo "FAIL $n"; tail -8 "results/$n.txt"; failed=1; fi; }
+            H=$(find build-tests -type f \( -name "PHOQER VST3 Host Checks" -o -name PHOQERVst3HostChecks \) -perm +111 | head -1); P=$(find build-tests -type f \( -name "PHOQER Plugin Checks" -o -name PHOQERPluginChecks \) -perm +111 | head -1)
+            t vst3 "$H" /Library/Audio/Plug-Ins/VST3/PHOQER.vst3 "$PWD/results/vst3-$a.json"
+            t au "$H" "AudioUnit:Synths/aumu,Phqr,Lwnx" "$PWD/results/au-$a.json"
+            t core build-tests/PHOQERCoreSanity
+            t soundprint build-tests/PHOQERSoundPrint --check Tests/SoundPrints.txt
+            t levels build-tests/PHOQERLevels --check Source/Voice/LevelTables.h
+            t plugin "$P"
+            t performance build-tests/PHOQERPerformanceSanity
+          done
+          exit $failed
+
+      - name: Open the app, look at it, quit it
+        if: always()
+        timeout-minutes: 5
+        run: |
+          mkdir -p results
+          open /Applications/PHOQER.app; sleep 20
+          screencapture -x results/app.png || echo "no screenshot"
+          pgrep -x PHOQER || { echo "the app is not running"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null; exit 1; }
+          osascript -e 'tell application "PHOQER" to quit' || true
+          sleep 5
+          if pgrep -x PHOQER; then echo "the app did not quit"; exit 1; fi
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i phoqer && exit 1 || echo "opened and closed, no crash report"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PHOQER-macOS-test-results
+          path: results
