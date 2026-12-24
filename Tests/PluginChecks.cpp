@@ -51,9 +51,9 @@ void stateAndControls()
     label->setText("1", juce::sendNotificationSync);
     check(get(p, "standaloneTempo") == 20, "tempo lower bound failed");
     check(label->isEditableOnSingleClick(), "tempo requires more than one click");
-    view.keyPressed(juce::KeyPress('z', juce::ModifierKeys::ctrlModifier, 0));
+    view.keyPressed(juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0));
     check(get(p, "standaloneTempo") == 400, "tempo undo failed");
-    view.keyPressed(juce::KeyPress('y', juce::ModifierKeys::ctrlModifier, 0));
+    view.keyPressed(juce::KeyPress('y', juce::ModifierKeys::commandModifier, 0));
     check(get(p, "standaloneTempo") == 20, "tempo redo failed");
     check(view.findChildWithID("comparisonA") == nullptr && view.findChildWithID("comparisonB") == nullptr
           && view.findChildWithID("comparisonCopy") == nullptr, "comparison controls remain");
@@ -76,7 +76,7 @@ void stateAndControls()
     click->setToggleState(true, juce::sendNotificationSync);
     view.tick(999.0);
     check(get(p, "metronomeEnabled") == 1, "click toggle did not enable metronome");
-    view.keyPressed(juce::KeyPress('z', juce::ModifierKeys::ctrlModifier, 0));
+    view.keyPressed(juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0));
     check(get(p, "metronomeEnabled") == 0, "metronome toggle undo failed");
     editor.reset();
     editor.reset(p.createEditor());

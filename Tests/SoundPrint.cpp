@@ -20,7 +20,11 @@ using namespace phoqer;
 namespace
 {
 constexpr int rate = 44100, block = 128, frame = 2048;
+#if defined(__aarch64__)
+constexpr double tolerance = 0.05;          // dB: Apple Silicon rounds differently (0.027 dB at most, Dec 2026)
+#else
 constexpr double tolerance = 0.01;          // dB
+#endif
 constexpr double floorDb = -90.0;           // quieter frames are not compared
 const char* voiceNames[] { "burp", "squeal", "groan" };
 const char* modeNames[] { "call", "honk", "bark", "wail", "murmur" };
