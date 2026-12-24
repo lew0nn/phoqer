@@ -56,10 +56,10 @@ void PhoqerView::showShortcuts()
     spec.width = 560.0f;
     spec.labelWidth = 190.0f;
     spec.lines = { "#EDIT",
-                   "[CTRL]+[Z]|UNDO",
-                   "[CTRL]+[Y]|REDO",
-                   "[CTRL]+[S]|SAVE A PRESET",
-                   "[CTRL]+[O]|OPEN A PRESET",
+                   "[" PHOQER_CMD "]+[Z]|UNDO",
+                   "[" PHOQER_CMD "]+[Y]|REDO",
+                   "[" PHOQER_CMD "]+[S]|SAVE A PRESET",
+                   "[" PHOQER_CMD "]+[O]|OPEN A PRESET",
                    "[ALT]+[E] [V] [P] [T] [H]|OPEN A MENU" };
     play.addArray(spec.lines);
     spec.lines = play;

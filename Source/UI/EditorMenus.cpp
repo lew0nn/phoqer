@@ -25,8 +25,8 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
     switch (index)
     {
         case 0:    // EDIT
-            addItem(m, "UNDO", id++, history.canUndo(), false, "CTRL+Z", [this] { history.undo(); });
-            addItem(m, "REDO", id++, history.canRedo(), false, "CTRL+Y", [this] { history.redo(); });
+            addItem(m, "UNDO", id++, history.canUndo(), false, PHOQER_CMD "+Z", [this] { history.undo(); });
+            addItem(m, "REDO", id++, history.canRedo(), false, PHOQER_CMD "+Y", [this] { history.redo(); });
             m.addSeparator();
             addItem(m, "RESET ALL KNOBS", id++, true, false, {}, [this] { resetKnobs(); });
             addItem(m, "RANDOMIZE KNOBS", id++, true, false, {}, [this] { randomizeKnobs(); });
@@ -56,8 +56,8 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
         }
 
         case 2:    // PRESET
-            addItem(m, "SAVE PRESET...", id++, true, false, "CTRL+S", [this] { showSavePreset(); });
-            addItem(m, "OPEN PRESET...", id++, true, false, "CTRL+O", [this] { showOpenPreset(); });
+            addItem(m, "SAVE PRESET...", id++, true, false, PHOQER_CMD "+S", [this] { showSavePreset(); });
+            addItem(m, "OPEN PRESET...", id++, true, false, PHOQER_CMD "+O", [this] { showOpenPreset(); });
             addItem(m, "INIT", id++, true, false, {}, [this] { loadPreset(0); });
             m.addSeparator();
             addPresetItems(m);

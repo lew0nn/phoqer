@@ -67,7 +67,7 @@ sustain pedal holds a released key until the pedal comes up.
 
 `PHOQERSoundPrint --check Tests/SoundPrints.txt` fails when the sound changes: it renders
 every built-in voice in every mood on fixed notes and compares level and eight tone bands, frame by frame,
-within 0.01 dB. After a sound change has been approved by ear, `--write` stores the new prints.
+within 0.01 dB (0.05 on Apple Silicon, which rounds differently). After a sound change has been approved by ear, `--write` stores the new prints.
 
 `PHOQERLevels --check Source/Voice/LevelTables.h` fails when a mood is more than 0.5 dB louder or quieter
 than CALL (BS.1770 K-weighted, loudest 400 ms, notes 48/55/62 at the defaults); `--write` rewrites the

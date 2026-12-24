@@ -70,6 +70,13 @@ constexpr int lowestBase = 24, highestBase = 96, velocityStep = 10;
 // Header row: the preset box sits between the logo and the voice tabs; REC at the menu row's end.
 constexpr float presetBoxX = 224.0f, presetBoxW = 224.0f;
 
+// The shortcut key as the keyboard names it.
+#if JUCE_MAC
+ #define PHOQER_CMD "CMD"
+#else
+ #define PHOQER_CMD "CTRL"
+#endif
+
 // Menu item IDs. Radio items (one of several) live in Win98LookAndFeel's radio range.
 constexpr float zoomSteps[] { 1.0f, 1.25f, 1.5f, 2.0f };
 constexpr int zoomIdFirst = Win98LookAndFeel::radioIdFirst + 1;
