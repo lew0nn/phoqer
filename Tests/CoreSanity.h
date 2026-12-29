@@ -2,6 +2,7 @@
 
 #include "Core/PhoqerEngine.h"
 #include <algorithm>
+#include <vector>
 #include "Voice/VoicePersonality.h"
 
 namespace phoqer
@@ -29,6 +30,8 @@ struct CoreSanity
         bool pedalHolds = false;
         bool treatSings = false;
         bool belchSings = false;
+        bool attackMoves = false;
+        bool detuneSmooth = false;
 
         bool passed() const noexcept
         {
@@ -36,7 +39,7 @@ struct CoreSanity
                 && extremesBounded && formantSweepFinite
                 && vowelAnchorsDistinct && callEvolutionCoherent && extremeCombinationsDistinct
                 && repeatedNotesVary && reprepareFinite && personalitiesVary && telemetryNormalized
-                && behaviorModesDistinct && charactersDistinct && sustainHolds && pedalHolds && treatSings && belchSings;
+                && behaviorModesDistinct && charactersDistinct && sustainHolds && pedalHolds && treatSings && belchSings && attackMoves && detuneSmooth;
         }
     };
 
@@ -111,6 +114,7 @@ struct CoreSanity
         // Stress the FOF band across its whole range, including a 4 Hz bandwidth
         // that the old feedback filter bank could never have run.
         FofFormant sweepFormant;
+        CycleSkirts sweepSkirts;
         sweepFormant.prepare(48000.0);
         result.formantSweepFinite = true;
         for (int sample = 0; sample < 48000; ++sample)
@@ -122,9 +126,12 @@ struct CoreSanity
                 spec.frequency = lerp(position, 120.0f, 9000.0f);
                 spec.bandwidth = lerp(position, 4.0f, 900.0f);
                 spec.gain = 1.0f;
-                sweepFormant.trigger(spec, 80.0, 0.0015, 1.0f);
+                const auto cycle = sweepSkirts.begin(0.0015, 48000.0, 0.0);
+                sweepFormant.open(cycle);
+                sweepFormant.trigger(spec, 80.0, cycle, 1.0f);
             }
-            const auto value = sweepFormant.process();
+            sweepSkirts.advance();
+            const auto value = sweepFormant.process(sweepSkirts);
             result.formantSweepFinite = result.formantSweepFinite
                                      && std::isfinite(value) && std::abs(value) <= 8.0f;
         }
@@ -430,6 +437,58 @@ struct CoreSanity
                 else if (block > 48000 * 3 / belchBlockSize) after = std::max(after, level);
             }
             result.belchSings = during > 0.01f && after < 1.0e-4f;
+        }
+        // DETUNE: a straight ramp must come out without a step (a jump in the delay is a click).
+        {
+            constexpr int rampBlockSize = 64;
+            constexpr float slope = 1.0e-5f;
+            Chorus chorus;
+            chorus.prepare(48000.0);
+            AudioBuffer ramp(2, rampBlockSize);
+            float previous[2] = {}, steepest = 0.0f;
+            for (int at = 0; at < 48000 * 8; at += rampBlockSize)
+            {
+                for (int channel = 0; channel < 2; ++channel)
+                    for (int sample = 0; sample < rampBlockSize; ++sample)
+                        ramp.getWritePointer(channel)[sample] = slope * static_cast<float>(at + sample);
+                chorus.process(ramp, 1.0f);
+                for (int channel = 0; channel < 2; ++channel)
+                    for (int sample = 0; sample < rampBlockSize; ++sample)
+                    {
+                        const auto value = ramp.getSample(channel, sample);
+                        if (at > 48000 / 4)    // past the knob's own fade in
+                            steepest = std::max(steepest, std::abs(value - previous[channel]));
+                        previous[channel] = value;
+                    }
+            }
+            result.detuneSmooth = steepest > slope && steepest < slope * 3.0f;
+        }
+        // ATTACK: how long a note takes to half its loudest. At 0 both keep their own; low, GROAN's slow swell speaks at once; high, BURP swells in.
+        {
+            constexpr int attackBlockSize = 64;
+            const auto halfWay = [&](SealCharacter seal, float attack)
+            {
+                engine.prepare(48000.0, attackBlockSize, 2);
+                AudioBuffer attackBuffer(2, attackBlockSize);
+                const MidiEvent key { MidiEventType::noteOn, 0, 0, 60, 0.8f };
+                MacroState macros;
+                macros.character = seal;
+                macros.attack = attack;
+                macros.space = 0.0f;
+                std::vector<float> levels;
+                float level = 0.0f, loudest = 0.0f;
+                for (int block = 0; block < 48000 * 2 / attackBlockSize; ++block)
+                {
+                    engine.process(attackBuffer, block == 0 ? &key : nullptr, block == 0 ? 1 : 0, macros, 0.0f);
+                    level = std::max(attackBuffer.getMagnitude(0, attackBlockSize), level * 0.9f);
+                    levels.push_back(level);
+                    loudest = std::max(loudest, level);
+                }
+                const auto at = std::find_if(levels.begin(), levels.end(), [&](float l) { return l >= loudest * 0.5f; }) - levels.begin();
+                return static_cast<double>(at) * attackBlockSize / 48000.0;
+            };
+            result.attackMoves = halfWay(SealCharacter::groan, 0.0f) > 0.15 && halfWay(SealCharacter::groan, 0.1f) < 0.05
+                              && halfWay(SealCharacter::burp, 0.0f) < 0.05 && halfWay(SealCharacter::burp, 0.9f) > 0.10;
         }
 
         result.telemetryNormalized = faceIsNormalized(engine.getTelemetry().readFace());

@@ -1,6 +1,6 @@
 // Standalone app for PHOQER: a frameless window whose only chrome is the editor's own
 // PHOQER.EXE title bar (no OS title bar, no JUCE "Options" bar). Audio and MIDI still run through
-// JUCE's StandalonePluginHolder; its settings dialog lives under EDIT > AUDIO/MIDI SETUP. A short
+// JUCE's StandalonePluginHolder; its settings dialog lives under TOOLS > AUDIO/MIDI SETUP. A short
 // boot splash shows first; the window follows the editor's zoom and can start in full screen.
 // Enabled by JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP on the PHOQER target.
 
@@ -94,6 +94,9 @@ public:
         holder.processor->editorBeingDeleted(editor.get());
         editor = nullptr;
     }
+
+    // Alt+F4 and the taskbar's Close window: the same as the X.
+    void userTriedToCloseWindow() override { juce::JUCEApplicationBase::getInstance()->systemRequestedQuit(); }
 
     void paint(juce::Graphics& g) override { g.fillAll(juce::Colours::black); }    // letterbox when fullscreen
 

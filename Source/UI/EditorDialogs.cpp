@@ -56,11 +56,12 @@ void PhoqerView::showShortcuts()
     spec.width = 560.0f;
     spec.labelWidth = 190.0f;
     spec.lines = { "#EDIT",
-                   "[CTRL]+[Z]|UNDO",
-                   "[CTRL]+[Y]|REDO",
-                   "[CTRL]+[S]|SAVE A PRESET",
-                   "[CTRL]+[O]|OPEN A PRESET",
-                   "[ALT]+[E] [V] [P] [H]|OPEN A MENU" };
+                   "[" PHOQER_CMD "]+[Z]|UNDO",
+                   "[" PHOQER_CMD "]+[Y]|REDO",
+                   "[" PHOQER_CMD "]+[S]|SAVE A PRESET",
+                   "[" PHOQER_CMD "]+[O]|OPEN A PRESET",
+                   "[ALT]+[E] [V] [P] [T] [H]|OPEN A MENU" };
+    if (! isStandalone()) spec.lines = { "#MENUS", spec.lines[spec.lines.size() - 1] };     // in a DAW the other four are the DAW's
     play.addArray(spec.lines);
     spec.lines = play;
     showDialog(std::move(spec));
@@ -76,19 +77,25 @@ void PhoqerView::showGuide()
                    "BOOM|THE SEAL'S SIZE: SMALL, OR BIG WITH MORE CHEST",
                    "AIR|BREATH, FROM NONE AT ALL",
                    "BARK|ATTACK AND GROWL: A SOFT SWELL TO A HARD HIT",
-                   "SPACE|REVERB: DRY TO A BIG DARK CAVE",
+                   "SPACE|THE ROOM ON THE SEAL'S PICTURE: CLICK THE DARK LINE, DRAG ITS VALUES",
+                   "ROOM|VIEW > ROOM MOVEMENT: HOW MUCH MOVES. AUTO ADAPTS TO YOUR PC",
+                   "ATTACK|NOTE START, 2 MS TO 2 S. DOUBLE-CLICK: THE SEAL'S OWN",
+                   "RELEASE|HOW LONG IT RINGS AFTER YOU LET GO, 30 MS TO 2.5 S",
                    "VOWEL|OO, OH, AH, EH, EE",
                    "DETUNE|WIDTH: ONE VOICE TO A WIDE DOUBLE",
                    "TIDE|EXPRESSION: A STRAIGHT NOTE TO SCOOPS AND VIBRATO",
+                   "GLIDE|0 TO 2 S: A NOTE PLAYED OVER A HELD ONE SLIDES IN",
                    "OUTPUT|THE LEVEL",
+                   "BEND RANGE|HOW FAR THE PITCH WHEEL BENDS A NOTE",
+                   "MOD WHEEL|PICKS THE KNOB YOUR MOD WHEEL MOVES",
                    "#MODES",
                    "CALL|ONE CALL PER NOTE",
-                   "HONK|NASAL HONKS WHILE THE KEY IS HELD",
-                   "BARK|HARD BARKS WHILE THE KEY IS HELD",
+                   "HONK|NASAL HONKS WHILE THE KEY IS HELD. RIGHT-CLICK: HOW FAST",
+                   "BARK|HARD BARKS WHILE THE KEY IS HELD. RIGHT-CLICK: HOW FAST",
                    "WAIL|A LONG GLIDE UP AND BACK",
                    "MURMUR|A MUTTERED, CLOSED-MOUTH HUM",
                    "#METRONOME (STANDALONE APP)",
-                   "SWITCH|ABOVE THE SMALL KNOBS, BESIDE REC: THE CLICK ON / OFF; NEVER IN WAV TAKES",
+                   "SWITCH|ABOVE THE SMALL KNOBS: THE CLICK ON / OFF; NEVER IN WAV TAKES",
                    "BPM|CLICK IT TO OPEN METRO.EXE; CLICK THE BPM THERE TO TYPE A TEMPO",
                    "SETTINGS|VOLUME, BEATS PER BAR, ACCENT ON BEAT 1, SOUND",
                    "COUNT-IN|1 OR 2 BARS OF CLICKS BEFORE REC STARTS",
@@ -119,7 +126,7 @@ void PhoqerView::showLicences()
         const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("PHOQER-Licenses");
         folder.createDirectory();
         for (const auto* file : { "LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "OFL-Silkscreen.txt",
-                                  "OFL-PressStart2P.txt", "Apache-2.0.txt", "Roboto-NOTICE.txt" })
+                                  "OFL-PressStart2P.txt", "Apache-2.0.txt", "Roboto-NOTICE.txt", "Freedoom.txt" })
             for (int i = 0; i < PhoqerUIAssets::namedResourceListSize; ++i)
             {
                 const auto* name = PhoqerUIAssets::namedResourceList[i];
@@ -152,6 +159,7 @@ void PhoqerView::savePresetAs(const juce::String& rawName)
 {
     const auto name = PresetLibrary::cleanName(rawName);
     if (name.isEmpty()) { showMessage("SAVE PRESET", { "TYPE A NAME FIRST.", "~LETTERS, DIGITS, SPACE, - AND _" }); return; }
+    presets.refresh();     // files copied in meanwhile count too
     const int existing = presets.find(name);
     if (presets.isBuiltIn(existing)) { showMessage("SAVE PRESET", { name + " IS A BUILT-IN PRESET.", "~PICK ANOTHER NAME." }); return; }
     auto write = [this, name]
@@ -192,6 +200,8 @@ void PhoqerView::toggleRecording()
     if (! recorder.isRecording())
     {
         if (dialog != nullptr) return;
+        if (pendingTake.existsAsFile()) saveTake({});          // the last take couldn't be saved then: that one first
+        if (pendingTake.existsAsFile()) return;
         recordChannels = juce::jlimit(1, 2, processor.getTotalNumOutputChannels());
         // COUNT-IN: whole bars of clicks first; the take starts on the downbeat after them.
         const double rate = processor.getSampleRate(), bpm = processor.getParameters().getRawParameterValue("standaloneTempo")->load();
@@ -209,6 +219,8 @@ void PhoqerView::toggleRecording()
                    "~LENGTH " + minutesSeconds(length) + "  " + juce::String(juce::roundToInt(rate / 1000.0)) + " KHZ  24-BIT "
                        + (recordChannels == 2 ? "STEREO" : "MONO"),
                    savedIn(Recorder::folder()) };
+    if (const double missing = recorder.missingSeconds(); missing > 0.0)
+        spec.lines.add("~" + juce::String(juce::jmax(0.1, missing), 1) + " S ARE MISSING: THE DISK WAS TOO SLOW");
     spec.fieldLabel = "FILE:";
     spec.fieldText = Recorder::nextFileName(voiceNames[character]).getFileName();
     spec.buttons = { "SAVE", "DISCARD" };

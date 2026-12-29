@@ -16,7 +16,8 @@ struct ModeMotion
     float muffle = 0.0f;    // 0 open, 1 a closed-mouth hum (MURMUR)
 };
 
-inline ModeMotion modeMotion(BehaviourMode mode, double beats, float bpm, float wailBend, float wailHold) noexcept
+// hits: how often HONK and BARK hit in a beat.
+inline ModeMotion modeMotion(BehaviourMode mode, double beats, float bpm, int hits, float wailBend, float wailHold) noexcept
 {
     ModeMotion m;
     const auto beatHz = bpm / 60.0f;      // the modes keep time with the song
@@ -27,9 +28,9 @@ inline ModeMotion modeMotion(BehaviourMode mode, double beats, float bpm, float 
     };
     switch (mode)
     {
-        case BehaviourMode::honk:      // separate honks on 1/8 notes: a nasal hit that drops away to near silence
+        case BehaviourMode::honk:      // separate honks, on 1/8 notes unless chosen otherwise: a nasal hit that drops away to near silence
         {
-            const auto c = cycle(2.0f);
+            const auto c = cycle(static_cast<float>(hits));
             const auto hit = fastExp(-c / 0.07f) * std::min(1.0f, c / 0.006f);
             m.gain = 0.05f + 0.95f * hit;
             m.semitones = 2.5f * fastExp(-c / 0.04f);
@@ -38,9 +39,9 @@ inline ModeMotion modeMotion(BehaviourMode mode, double beats, float bpm, float 
             m.muffle = 0.45f;                                 // half-closed: a nasal honk, not a bark
             break;
         }
-        case BehaviourMode::bark:      // separate hard barks on 1/4 notes, silence between
+        case BehaviourMode::bark:      // separate hard barks, on 1/4 notes unless chosen otherwise, silence between
         {
-            const auto c = cycle(1.0f);
+            const auto c = cycle(static_cast<float>(hits));
             // a fast rise, a full 60 ms, then the fall: a bark, not a punch
             const auto open = std::min(1.0f, c / 0.006f) * (c < 0.06f ? 1.0f : fastExp(-(c - 0.06f) / 0.08f));
             const auto shut = 1.0f - std::min(1.0f, std::max(0.0f, (c - 0.16f) / 0.04f));

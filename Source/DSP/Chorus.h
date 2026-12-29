@@ -32,7 +32,7 @@ public:
         for (auto& line : lines)
             std::fill(line.begin(), line.end(), 0.0f);
         writeIndex = 0;
-        phase = 0.0;
+        phase = phase2 = 0.0;
     }
 
     void process(AudioBuffer& buffer, float detune) noexcept
@@ -59,10 +59,12 @@ public:
 
             phase += 0.55 / sampleRate;
             phase -= std::floor(phase);
+            phase2 += 0.55 * 1.13 / sampleRate;    // its own phase: scaling the wrapped one jumps, and clicks
+            phase2 -= std::floor(phase2);
             // two slow LFOs a quarter cycle apart, one per side; deeper with DETUNE
             const auto depth = 0.0006 + 0.0034 * a;        // seconds of sweep
             const double sweep[2] = { std::sin(twoPi<double> * phase),
-                                      std::cos(twoPi<double> * phase * 1.13) };
+                                      std::cos(twoPi<double> * phase2) };
             float wet[2];
             for (int side = 0; side < 2; ++side)
             {
@@ -89,7 +91,7 @@ public:
     }
 
 private:
-    double sampleRate = 44100.0, phase = 0.0;
+    double sampleRate = 44100.0, phase = 0.0, phase2 = 0.0;
     std::vector<float> lines[2];
     int writeIndex = 0;
     float lastAmount = 0.0f;

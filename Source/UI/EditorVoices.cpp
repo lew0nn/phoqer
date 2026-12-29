@@ -94,10 +94,11 @@ void PhoqerView::filesDropped(const juce::StringArray& files,int,int)
 }
 void PhoqerView::chooseVoiceFile()
 {
+    if(chooser!=nullptr)return;
     chooser=std::make_unique<juce::FileChooser>("LOAD VOICE",juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Downloads"),"*.phqvoice");
     chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,
                          [safe=juce::Component::SafePointer<PhoqerView>(this)](const juce::FileChooser& fc)
-                         {if(safe!=nullptr&&fc.getResult().existsAsFile())safe->installVoice(fc.getResult());});
+                         {if(safe==nullptr)return;const auto file=fc.getResult();safe->chooser=nullptr;if(file.existsAsFile())safe->installVoice(file);});
 }
 void PhoqerView::installVoice(const juce::File& file)
 {

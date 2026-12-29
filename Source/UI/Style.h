@@ -52,7 +52,10 @@ juce::Rectangle<float> windowClient(juce::Rectangle<float> bounds, float titleHe
 
 // Status bar fields in the crisp 8 px pixel font. The last field can take another colour (the update notice).
 void statusBar(juce::Graphics&, juce::Rectangle<float>, const juce::StringArray& fields, juce::Colour lastColour = juce::Colours::black);
+// The same fields with nothing to show: what each is for, in Win98's grey text.
+void emptyStatusBar(juce::Graphics&, juce::Rectangle<float>, const juce::StringArray& names);
 // The voice's top title bar colour at t (0 left .. 1 right): the UPDATE.EXE disk wears it top to bottom.
+juce::ColourGradient titleBarGradient(const Palette&, juce::Rectangle<float> bar, bool active);     // what window98 fills its title bar with
 juce::Colour titleBarColour(int character, float t) noexcept;
 // The ink of the numbers in the knob boxes, per voice.
 juce::Colour valueInkFor(int character) noexcept;

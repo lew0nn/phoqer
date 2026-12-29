@@ -6,15 +6,22 @@ namespace phoqer::ui
 {
 // ===================================================================================== VIEW
 PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
-    : processor(owner), lookAndFeel(laf), scope(owner.getTelemetry()), meter(owner.getTelemetry()),
+    : processor(owner), lookAndFeel(laf), roomView(owner.getParameters(), [&owner]
+      {
+          const auto& t = owner.getTelemetry();
+          return Sung { owner.isSinging() ? t.readFace().intensity : 0.0f, static_cast<int>(t.getCallSerial()), static_cast<float>(owner.getLastVelocity()) / 127.0f };
+      }), scope(owner.getTelemetry()), meter(owner.getTelemetry()),
       bpmField(parameterFor(owner.getParameters(), "standaloneTempo"), "BPM", 20, 400, 15.0f),
       wailBendPanel(parameterFor(owner.getParameters(), "wailBend"), parameterFor(owner.getParameters(), "wailHold")),
+      honkSpeedPanel(parameterFor(owner.getParameters(), "honkSpeed"), "HONK SPEED"), barkSpeedPanel(parameterFor(owner.getParameters(), "barkSpeed"), "BARK SPEED"),
       piano(owner.getKeyboardState()),
       characterAttachment(parameterFor(owner.getParameters(), "character"),
                           [this](float) { applyCharacter(processor.getVoices().getVisualVoice()); }, nullptr),
       presets(owner),
-      history(owner, [this] { return presets.loadedName()+"\n"+processor.getVoices().captureVoiceToken(); },
-              [this](const juce::String& name) { presets.select(name.upToFirstOccurrenceOf("\n",false,false));processor.getVoices().restoreVoiceToken(name.fromFirstOccurrenceOf("\n",false,false));processor.getVoices().notifyVoiceChange(); })
+      history(owner, { { [this] { return presets.loadedName(); }, [this](const juce::String& name) { presets.select(name); } },
+                       { [this] { return processor.saveArpLanes(); }, [this](const juce::String& lanes) { processor.loadArpLanes(lanes); } },
+                       { [this] { return processor.getVoices().captureVoiceToken(); },
+                         [this](const juce::String& token) { processor.getVoices().restoreVoiceToken(token); processor.getVoices().notifyVoiceChange(); } } })
 {
     setOpaque(true);
     auto& state = processor.getParameters();
@@ -72,14 +79,23 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
         modeButtons[m] = std::make_unique<ChoiceButton>(ChoiceButton::Kind::mode, static_cast<int>(m), modeNames[m], parameterFor(state, "behavior"));
         addAndMakeVisible(*modeButtons[m]);
     }
-    modeButtons[3]->onReselect = [this] { showWailBend(); };
+    honkSpeedPanel.setComponentID("honkSpeed");
+    barkSpeedPanel.setComponentID("barkSpeed");
+    modeButtons[1]->onReselect = [this] { showMoodPanel(honkSpeedPanel, 1); };
+    modeButtons[2]->onReselect = [this] { showMoodPanel(barkSpeedPanel, 2); };
+    modeButtons[3]->onReselect = [this] { showMoodPanel(wailBendPanel, 3); };
+    modeButtons[1]->setTooltip("HONK: CLICK AGAIN (OR RIGHT-CLICK) FOR ITS SPEED");
+    modeButtons[2]->setTooltip("BARK: CLICK AGAIN (OR RIGHT-CLICK) FOR ITS SPEED");
     modeButtons[3]->setTooltip("WAIL: CLICK AGAIN (OR RIGHT-CLICK) FOR WAIL BEND");
     wailBendPanel.onBeginEdit = [this] { releaseQwertyNotes(); };
     addChildComponent(wailBendPanel);
+    addChildComponent(honkSpeedPanel);
+    addChildComponent(barkSpeedPanel);
 
     struct KnobDef { const char* id; const char* name; const char* description; bool big; };
     const KnobDef defs[] { { "boom", "BOOM", "LOW BODY", true }, { "air", "AIR", "BREATH", true }, { "bark", "BARK", "GROWL", true },
-                           { "space", "SPACE", "ROOM", true }, { "vowel", "VOWEL", "FORMANT", false }, { "detune", "DETUNE", "SPREAD", false },
+                           { "space", "SPACE", "ROOM", true }, { "attack", "ATTACK", "HOW FAST A NOTE STARTS. DOUBLE-CLICK: THE SEAL'S OWN", true },
+                           { "release", "RELEASE", "HOW LONG IT RINGS AFTER YOU LET GO. DOUBLE-CLICK: THE SEAL'S OWN", true }, { "vowel", "VOWEL", "FORMANT", false }, { "detune", "DETUNE", "SPREAD", false },
                            { "tide", "TIDE", "MOTION", false }, { "glide", "GLIDE", "SLIDE", false }, { "output", "OUTPUT", "LEVEL", false } };
     for (const auto& def : defs)
     {
@@ -91,7 +107,17 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
         spec.centreY = 82.0f;
         spec.big = def.big;
         spec.layout = isOutput ? PixelKnob::Layout::output : PixelKnob::Layout::mixer;
-        spec.format = isOutput ? decibels : juce::String(def.id) == "glide" ? milliseconds : percent;
+        if (juce::String(def.id) == "attack")
+        {
+            spec.format = [this](double v) { return milliseconds(1000.0 * attackTime(v)); };
+            spec.restPosition = [this] { return SealVoice::attackPosition(attackTime(0.0)); };
+        }
+        else if (juce::String(def.id) == "release")
+        {
+            spec.format = [this](double v) { return milliseconds(1000.0 * releaseTime(v)); };
+            spec.restPosition = [this] { return SealVoice::releasePosition(releaseTime(0.0)); };
+        }
+        else spec.format = isOutput ? decibels : juce::String(def.id) == "glide" ? milliseconds : percent;
         auto knob = std::make_unique<PixelKnob>(spec);
         addAndMakeVisible(*knob);
         sliderAttachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, def.id, *knob));
@@ -157,13 +183,16 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
     {
         const int i = stackBox.getSelectedId() - 1;
         if (! juce::isPositiveAndBelow(i, static_cast<int>(std::size(nitroStacks)))) return;
-        for (int k = 0; k < 3; ++k)
+        history.performAsOne([this, i]
         {
-            auto& p = parameterFor(processor.getParameters(), ("nitroNote" + juce::String(k + 1)).toRawUTF8());
-            p.beginChangeGesture();
-            p.setValueNotifyingHost(p.convertTo0to1(static_cast<float>(nitroStacks[i].notes[k])));
-            p.endChangeGesture();
-        }
+            for (int k = 0; k < 3; ++k)
+            {
+                auto& p = parameterFor(processor.getParameters(), ("nitroNote" + juce::String(k + 1)).toRawUTF8());
+                p.beginChangeGesture();
+                p.setValueNotifyingHost(p.convertTo0to1(static_cast<float>(nitroStacks[i].notes[k])));
+                p.endChangeGesture();
+            }
+        });
     };
     nitroWindow.addAndMakeVisible(stackBox);
     nitroOk.setComponentID("nitroOk");
@@ -315,8 +344,9 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
     diceButton.onClick = [this] { randomizeKnobs(); };
     addAndMakeVisible(diceButton);
 
-    for (auto* view : std::initializer_list<juce::Component*> { &seal, &scope, &meter, &menuBar, &presetBox })
+    for (auto* view : std::initializer_list<juce::Component*> { &seal, &roomView, &scope, &meter, &menuBar, &presetBox })
         addAndMakeVisible(*view);
+    knobs[3]->setVisible(false);     // SPACE is set on the seal's picture; its knob only keeps the parameter's place
     addChildComponent(piano);
     piano.setVisible(showKeys);
     addChildComponent(recordControl);                                   // shown in the standalone app only
@@ -354,9 +384,12 @@ PhoqerView::PhoqerView(PhoqerAudioProcessor& owner, Win98LookAndFeel& laf)
     barTempo.onDrag = [this](int steps)
     {
         auto& p = parameterFor(processor.getParameters(), "standaloneTempo");
-        p.beginChangeGesture();
         p.setValueNotifyingHost(p.convertTo0to1(p.convertFrom0to1(p.getValue()) + static_cast<float>(steps)));
-        p.endChangeGesture();
+    };
+    barTempo.onDragging = [this](bool on)     // the whole drag is one change, and one UNDO
+    {
+        auto& p = parameterFor(processor.getParameters(), "standaloneTempo");
+        if (on) p.beginChangeGesture(); else p.endChangeGesture();
     };
     barMetronome.beats = [this] { return processor.getMetronomeBeats(); };
     barMetronomeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(state, "metronomeEnabled", barMetronome);
@@ -603,16 +636,21 @@ float PhoqerView::fishSlide() const
 
 bool PhoqerView::keyPressed(const juce::KeyPress& key)
 {
+    if (key.isKeyCode(juce::KeyPress::F4Key) && key.getModifiers().isAltDown()) return false;     // Windows closes the window
     if (blueScreen.isVisible()) { rebootSeal(); return true; }
     if (dialog != nullptr) return true;
     using KeyPress = juce::KeyPress;
     constexpr int cmd = juce::ModifierKeys::commandModifier, shift = juce::ModifierKeys::shiftModifier;
-    if (key == KeyPress('z', cmd, 0)) { history.undo(); return true; }
-    if (key == KeyPress('y', cmd, 0) || key == KeyPress('z', cmd | shift, 0)) { history.redo(); return true; }
-    if (key == KeyPress('s', cmd, 0)) { showSavePreset(); return true; }
-    if (key == KeyPress('o', cmd, 0)) { showOpenPreset(); return true; }
+    if (isStandalone())     // in a DAW they are the DAW's: Ctrl+S saves the song
+    {
+        if (key == KeyPress('z', cmd, 0)) { history.undo(); return true; }
+        if (key == KeyPress('y', cmd, 0) || key == KeyPress('z', cmd | shift, 0)) { history.redo(); return true; }
+        if (key == KeyPress('s', cmd, 0)) { showSavePreset(); return true; }
+        if (key == KeyPress('o', cmd, 0)) { showOpenPreset(); return true; }
+    }
 
-    const auto c = static_cast<char>(juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(key.getKeyCode())));
+    // Only letters: cut to a char, F4 would be an "s" and F5 a "t".
+    const auto c = key.getKeyCode() < 128 ? static_cast<char>(juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(key.getKeyCode()))) : char {};
     // Alt + the underlined letter opens that menu, as in Windows.
     if (key.getModifiers().isAltDown() && ! key.getModifiers().isCtrlDown())
         for (int i = 0; i < MenuBar98::itemCount; ++i)
@@ -643,6 +681,8 @@ void PhoqerView::applyCharacter(int c)
     for (auto& k : knobs) k->setCharacter(character);
     for (auto& b : modeButtons) b->setCharacter(character);
     wailBendPanel.setCharacter(character);
+    honkSpeedPanel.setCharacter(character);
+    barkSpeedPanel.setCharacter(character);
     scope.setCharacter(character);
     bpmField.setCharacter(character);
     metronomeButton.setCharacter(character);
@@ -770,6 +810,18 @@ void PhoqerView::refreshArp()
     arpSteps.repaint();
 }
 
+float PhoqerView::attackTime(double knob) const
+{
+    const float own = character == 3 ? processor.getVoices().loadedVoicePreset().attackSeconds : characterPreset(static_cast<SealCharacter>(character)).attackSeconds;
+    return SealVoice::attackSeconds(own, processor.getParameters().getRawParameterValue("bark")->load(), static_cast<float>(knob));
+}
+
+float PhoqerView::releaseTime(double knob) const
+{
+    const float own = character == 3 ? processor.getVoices().loadedVoicePreset().releaseSeconds : characterPreset(static_cast<SealCharacter>(character)).releaseSeconds;
+    return SealVoice::releaseSeconds(own, static_cast<float>(knob));
+}
+
 juce::Rectangle<float> PhoqerView::transportArea() const
 {
     const auto mix = windowClient(mixerWindow);
@@ -807,6 +859,7 @@ void PhoqerView::resized()
         modeButtons[m]->setBounds(juce::Rectangle<float>(tools.getX() + 2.0f, tools.getY() + 2.0f + m * 49.0f, tools.getWidth() - 4.0f, 46.0f).toNearestInt());
 
     seal.setBounds(client(sealWindow).withTrimmedBottom(18.0f).reduced(3.0f).toNearestInt());
+    roomView.place(windowTitleBar(sealWindow).toNearestInt(), seal.getBounds());
     scope.setBounds(client(scopeWindow).withTrimmedBottom(18.0f).reduced(2.0f).toNearestInt());
     {
         // METRO.EXE: BPM glass and the metronome on top, beat lights, five settings rows.
@@ -827,17 +880,17 @@ void PhoqerView::resized()
     }
     const auto out = client(outputWindow);
     meter.setBounds(juce::Rectangle<float>(out.getX() + 2.0f, out.getY() + 4.0f, 236.0f, 40.0f).toNearestInt());
-    knobs[8]->setBounds(juce::Rectangle<float>(out.getRight() - 136.0f, out.getY(), 136.0f, out.getHeight()).toNearestInt());
+    knobs[10]->setBounds(juce::Rectangle<float>(out.getRight() - 136.0f, out.getY(), 136.0f, out.getHeight()).toNearestInt());
 
     const auto mix = client(mixerWindow);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 10; ++i)
     {
-        const bool big = i < 4;
-        // Four big knobs, the divider, then VOWEL, DETUNE, TIDE and GLIDE.
+        const bool big = i < 6;
+        // Five big knobs (SPACE is on the seal's picture, its knob hidden under ATTACK), the divider, then VOWEL, DETUNE, TIDE and GLIDE.
         // The small ones end above the KYRAX box, so hovering its switches never shows a knob's tooltip.
         const float smallH = juce::jmin(mix.getHeight(), nitroBoxArea().getY() - 2.0f - mix.getY());
-        const auto cell = big ? juce::Rectangle<float>(mix.getX() + 4.0f + i * 124.0f, mix.getY(), 124.0f, mix.getHeight())
-                              : juce::Rectangle<float>(mix.getX() + 504.0f + (i - 4) * 58.0f, mix.getY(), 58.0f, smallH);
+        const auto cell = big ? juce::Rectangle<float>(mix.getX() - 1.0f + (i < 4 ? i : i - 1) * 100.0f, mix.getY(), 100.0f, mix.getHeight())
+                              : juce::Rectangle<float>(mix.getX() + 504.0f + (i - 6) * 58.0f, mix.getY(), 58.0f, smallH);
         knobs[static_cast<size_t>(i)]->setBounds(cell.toNearestInt());
     }
     {
@@ -959,21 +1012,20 @@ void PhoqerView::paint(juce::Graphics& g)
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
     g.drawImage(chrome, getLocalBounds().toFloat());
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    g.drawImage(logoWord, logoBounds().translated(std::round(logoSlide), 0.0f));
+    const auto logo = logoBounds().translated(std::round(logoSlide), 0.0f);
+    if (g.clipRegionIntersects(logo.getSmallestIntegerContainer())) g.drawImage(logoWord, logo);
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-    // Live status bars.
-    const auto sealClient = windowClient(sealWindow), scopeClient = windowClient(scopeWindow);
-    // Under the portrait: the note being sung and its velocity; blank while the seal is quiet.
-    const bool singing = processor.isSinging() && processor.getLastNote() >= 0;
-    statusBar(g, sealClient.withTrimmedTop(sealClient.getHeight() - 15.0f),
-              { singing ? noteName(processor.getLastNote()) : juce::String(),
-                singing ? "VEL " + juce::String(processor.getLastVelocity()) : juce::String() });
-    const auto notice = updateNotice();     // an update takes the field that otherwise only says TRIG NOTE
-    statusBar(g, scopeClient.withTrimmedTop(scopeClient.getHeight() - 15.0f),
-              { juce::String(juce::roundToInt(processor.getTelemetry().getSampleRate() / 1000.0f)) + " kHz",
-                juce::String(juce::roundToInt(scope.capturedMilliseconds())) + " ms", notice.isNotEmpty() ? notice : "TRIG NOTE" },
-              notice.isNotEmpty() ? valueInkFor(character) : juce::Colours::black);
-    if (showKeys && isStandalone())
+    // Live status bars, only the ones that are drawn again. Under the portrait: the note being sung and its velocity.
+    const auto sealBar = windowClient(sealWindow).withTrimmedTop(windowClient(sealWindow).getHeight() - 15.0f);
+    if (g.clipRegionIntersects(sealBar.getSmallestIntegerContainer()))
+    {
+        if (const auto fields = sealFields(); ! fields.isEmpty()) statusBar(g, sealBar, fields);
+        else emptyStatusBar(g, sealBar, { "NOTE", "VEL" });
+    }
+    const auto scopeBar = windowClient(scopeWindow).withTrimmedTop(windowClient(scopeWindow).getHeight() - 15.0f);
+    if (g.clipRegionIntersects(scopeBar.getSmallestIntegerContainer()))
+        statusBar(g, scopeBar, scopeFields(), updateNotice().isNotEmpty() ? valueInkFor(character) : juce::Colours::black);
+    if (showKeys && isStandalone() && g.clipRegionIntersects(keysBar().getSmallestIntegerContainer()))
     {
         const auto bar = keysBar();
         const auto octave = "Z/X OCTAVE  A=" + noteName(qwertyBase), velocity = "C/V VELOCITY " + juce::String(qwertyVelocity);
@@ -982,9 +1034,26 @@ void PhoqerView::paint(juce::Graphics& g)
     }
 }
 
+juce::StringArray PhoqerView::sealFields() const     // empty: nothing sounds
+{
+    if (! processor.isSinging() || processor.getLastNote() < 0) return {};
+    return { noteName(processor.getLastNote()), "VEL " + juce::String(processor.getLastVelocity()) };
+}
+
+juce::StringArray PhoqerView::scopeFields() const
+{
+    const auto notice = updateNotice();     // an update takes the field that otherwise only says TRIG NOTE
+    return { juce::String(juce::roundToInt(processor.getTelemetry().getSampleRate() / 1000.0f)) + " kHz",
+             juce::String(juce::roundToInt(scope.capturedMilliseconds())) + " ms", notice.isNotEmpty() ? notice : "TRIG NOTE" };
+}
+
 void PhoqerView::timerCallback()
 {
-    if (! isShowing()) return;     // minimised or hidden: nothing to draw; it all catches up when shown again
+    if (! isShowing())     // minimised or hidden: nothing to draw; it all catches up when shown again
+    {
+        releaseQwertyNotes();     // a key let go now is never heard of
+        return;
+    }
     tick(juce::Time::getMillisecondCounterHiRes() * 0.001);
 }
 
@@ -1004,8 +1073,19 @@ void PhoqerView::tick(double now)
     }
     if(character!=processor.getVoices().getVisualVoice())applyCharacter(processor.getVoices().getVisualVoice());
     refreshVoiceControls();
+    if (const auto time = attackTime(knobs[4]->getValue()); time != shownAttack)     // the seal and BARK move its own time too
+    {
+        shownAttack = time;
+        knobs[4]->repaint();
+    }
+    if (const auto time = releaseTime(knobs[5]->getValue()); time != shownRelease)
+    {
+        shownRelease = time;
+        knobs[5]->repaint();
+    }
     const auto& telemetry = processor.getTelemetry();
     const auto target = telemetry.readFace();
+    roomView.refresh(character, now, processor.getLoad());
     auto follow = [](float& value, float goal) { value += (goal - value) * 0.55f; };
     follow(face.mouthOpen, target.mouthOpen);
     follow(face.mouthRound, target.mouthRound);
@@ -1113,7 +1193,9 @@ void PhoqerView::tick(double now)
     }
     // Every other frame, or at once when the mouth moves: a 100 ms honk must not fall between redraws.
     const bool happy = now >= happyFrom && now < happyUntil;     // the happy sequence needs every frame
-    if ((frame % 2) == 0 || happy || std::abs(grin - previousGrin) > 0.05f || std::abs(f.mouthOpen - shownMouth) > 0.08f)
+    // Behind an open room the portrait waits; it is up to date again as soon as the room closes.
+    const bool back = std::exchange(roomWasOpen, roomView.isOpen()) && ! roomView.isOpen();
+    if (! roomView.isOpen() && ((frame % 2) == 0 || happy || back || std::abs(grin - previousGrin) > 0.05f || std::abs(f.mouthOpen - shownMouth) > 0.08f))
     {
         seal.update(portrait, character, ex);
         shownMouth = f.mouthOpen;
@@ -1155,8 +1237,16 @@ void PhoqerView::tick(double now)
         releaseQwertyNotes();
         controlKeysDown = {};
     }
-    repaint(windowClient(sealWindow).withTrimmedTop(windowClient(sealWindow).getHeight() - 15.0f).toNearestInt());
-    repaint(windowClient(scopeWindow).withTrimmedTop(windowClient(scopeWindow).getHeight() - 15.0f).toNearestInt());
+    if (auto says = sealFields(); says != shownSealFields)     // the bars: only when they say something else
+    {
+        shownSealFields = std::move(says);
+        repaint(windowClient(sealWindow).withTrimmedTop(windowClient(sealWindow).getHeight() - 15.0f).toNearestInt());
+    }
+    if (auto says = scopeFields(); says != shownScopeFields)
+    {
+        shownScopeFields = std::move(says);
+        repaint(windowClient(scopeWindow).withTrimmedTop(windowClient(scopeWindow).getHeight() - 15.0f).toNearestInt());
+    }
 
     if (crashAt > 0.0 && now >= crashAt)
     {
@@ -1168,7 +1258,8 @@ void PhoqerView::tick(double now)
     }
 
     // The secret: the wordmark eases aside, and the fish shows once it has room (and once a
-    // fish that was just eaten has been replaced).
+    // fish that was just eaten has been replaced). Not while a room is open: there is no seal to feed.
+    if (roomView.isOpen()) fishOut = false;
     if (fishOut && ! fish.isVisible() && fishBackAt > 0.0 && now >= fishBackAt && logoSlide > fish.getWidth() * 0.6f)
     {
         fishBackAt = 0.0;

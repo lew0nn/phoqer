@@ -35,6 +35,7 @@ public:
 
     void load(int index);                      // applies it to the parameters
     bool loadFile(const juce::File&);          // a preset file from anywhere
+    void revert();                             // the loaded preset again, also one opened from a file
     juce::String loadedName() const;           // empty when nothing is loaded
     void select(const juce::String& name);     // marks a preset as loaded without applying it (undo)
     bool save(const juce::String& name);       // the current sound, into the presets folder
@@ -44,10 +45,10 @@ public:
     static juce::String cleanName(const juce::String&);   // upper case, letters, digits, space - _
     int find(const juce::String& name) const;          // -1 when there is none
     bool isBuiltIn(int index) const;
+    Preset capture(const juce::String& name) const;    // the current sound
+    void apply(const Preset&);                         // a sound that isn't in the list (PASTE SETTINGS)
 
 private:
-    Preset capture(const juce::String& name) const;
-    void apply(const Preset&);
     void remember(const juce::String& name);
 
     PhoqerAudioProcessor& processor;

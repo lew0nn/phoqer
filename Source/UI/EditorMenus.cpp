@@ -22,29 +22,20 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
 {
     juce::PopupMenu m;
     int id = 1;
+    const auto keys = [this](const char* letter) { return isStandalone() ? PHOQER_CMD "+" + juce::String(letter) : juce::String(); };
     switch (index)
     {
         case 0:    // EDIT
-            addItem(m, "UNDO", id++, history.canUndo(), false, "CTRL+Z", [this] { history.undo(); });
-            addItem(m, "REDO", id++, history.canRedo(), false, "CTRL+Y", [this] { history.redo(); });
+            addItem(m, "UNDO", id++, history.canUndo(), false, keys("Z"), [this] { history.undo(); });
+            addItem(m, "REDO", id++, history.canRedo(), false, keys("Y"), [this] { history.redo(); });
             m.addSeparator();
             addItem(m, "RESET ALL KNOBS", id++, true, false, {}, [this] { resetKnobs(); });
             addItem(m, "RANDOMIZE KNOBS", id++, true, false, {}, [this] { randomizeKnobs(); });
-            addItem(m, "REVERT TO PRESET", id++, presets.currentIndex() >= 0 && presets.isDirty(), false, {},
-                    [this] { loadPreset(presets.currentIndex()); });
+            addItem(m, "REVERT TO PRESET", id++, presets.isDirty(), false, {},
+                    [this] { history.performAsOne([this] { presets.revert(); }); });
             m.addSeparator();
             addItem(m, "COPY SETTINGS", id++, true, false, {}, [this] { copySettings(); });
             addItem(m, "PASTE SETTINGS", id++, true, false, {}, [this] { pasteSettings(); });
-            m.addSeparator();
-            addItem(m, monoOn() ? "PLAY: MONO" : "PLAY: POLY", id++, true, false, isStandalone() ? "M" : "", [this] { toggleMono(); });
-            m.addSubMenu("BEND RANGE", choiceMenu("bendRange", { "\xc2\xb1" "2 SEMITONES", "\xc2\xb1" "7 SEMITONES", "\xc2\xb1" "12 SEMITONES", "\xc2\xb1" "24 SEMITONES" },
-                                                  Win98LookAndFeel::radioIdFirst + 50));
-            m.addSubMenu("MOD WHEEL", choiceMenu("modTarget", { "TIDE", "VOWEL", "BARK", "AIR" }, Win98LookAndFeel::radioIdFirst + 60));
-            m.addSeparator();
-            addItem(m, "PANIC (ALL NOTES OFF)", id++, true, false, {}, [this] { panic(); });
-            m.addSeparator();
-            addItem(m, "AUDIO/MIDI SETUP...", id++, windowControls.audioSettings != nullptr, false, {},
-                    [this] { if (windowControls.audioSettings) windowControls.audioSettings(); });
             break;
 
         case 1:    // VIEW
@@ -62,18 +53,35 @@ juce::PopupMenu PhoqerView::buildMenu(int index)
                     [] { UiSettings::get().setStartFullscreen(! UiSettings::get().startFullscreen()); });
             m.addSeparator();
             addItem(m, "KEYS.EXE", id++, true, showKeys, {}, [this] { toggleKeys(); });
+            juce::PopupMenu movement;
+            const char* const amounts[] { "AUTO", "FULL", "MINIMAL", "OFF" };
+            for (int k = 0; k < 4; ++k)
+                addItem(movement, amounts[k], Win98LookAndFeel::radioIdFirst + 70 + k, true, k == UiSettings::get().roomMovement(), {}, [k] { UiSettings::get().setRoomMovement(k); });
+            m.addSubMenu("ROOM MOVEMENT", movement);
             break;
         }
 
         case 2:    // PRESET
-            addItem(m, "SAVE PRESET...", id++, true, false, "CTRL+S", [this] { showSavePreset(); });
-            addItem(m, "OPEN PRESET...", id++, true, false, "CTRL+O", [this] { showOpenPreset(); });
+            addItem(m, "SAVE PRESET...", id++, true, false, keys("S"), [this] { showSavePreset(); });
+            addItem(m, "OPEN PRESET...", id++, true, false, keys("O"), [this] { showOpenPreset(); });
             addItem(m, "INIT", id++, true, false, {}, [this] { loadPreset(0); });
             m.addSeparator();
             addPresetItems(m);
             break;
 
-        case 3:    // HELP
+        case 3:    // TOOLS: how the keys play, PANIC, and the audio setup last
+            addItem(m, monoOn() ? "PLAY: MONO" : "PLAY: POLY", id++, true, false, isStandalone() ? "M" : "", [this] { toggleMono(); });
+            m.addSubMenu("BEND RANGE", choiceMenu("bendRange", { "\xc2\xb1" "2 SEMITONES", "\xc2\xb1" "7 SEMITONES", "\xc2\xb1" "12 SEMITONES", "\xc2\xb1" "24 SEMITONES" },
+                                                  Win98LookAndFeel::radioIdFirst + 50));
+            m.addSubMenu("MOD WHEEL", choiceMenu("modTarget", { "TIDE", "VOWEL", "BARK", "AIR" }, Win98LookAndFeel::radioIdFirst + 60));
+            m.addSeparator();
+            addItem(m, "PANIC (ALL NOTES OFF)", id++, true, false, {}, [this] { panic(); });
+            m.addSeparator();
+            addItem(m, "AUDIO/MIDI SETUP...", id++, windowControls.audioSettings != nullptr, false, {},
+                    [this] { if (windowControls.audioSettings) windowControls.audioSettings(); });
+            break;
+
+        case 4:    // HELP
             addItem(m, "KEYBOARD SHORTCUTS...", id++, true, false, {}, [this] { showShortcuts(); });
             addItem(m, "CONTROLS GUIDE...", id++, true, false, {}, [this] { showGuide(); });
             m.addSeparator();
@@ -116,12 +124,13 @@ void PhoqerView::showPopup(juce::PopupMenu& menu, juce::Rectangle<float> target,
                        });
 }
 
-// WAIL BEND: click WAIL again while it is on, or right-click it: the panel opens beside the button (or closes).
-void PhoqerView::showWailBend()
+// WAIL BEND, HONK SPEED, BARK SPEED: click the mood again while it is on, or right-click it: its panel opens beside the button (or closes).
+void PhoqerView::showMoodPanel(MoodPanel98& panel, int mood)
 {
-    if (wailBendPanel.isVisible()) { wailBendPanel.close(); return; }
+    if (panel.isVisible()) { panel.close(); return; }
     releaseQwertyNotes();
-    wailBendPanel.open(modeButtons[3]->getBounds(), modeButtons[3].get());
+    auto* button = modeButtons[static_cast<size_t>(mood)].get();
+    panel.open(button->getBounds(), button);
 }
 
 // ---------------------------------------------------------------------------------------- ACTIONS
@@ -129,7 +138,8 @@ void PhoqerView::resetKnobs()
 {
     history.performAsOne([this]
     {
-        for (const auto* id : { "boom", "air", "bark", "space", "vowel", "detune", "tide", "glide", "output" })
+        for (const auto* id : { "boom", "air", "bark", "space", "attack", "release", "vowel", "detune", "tide", "glide", "output",
+                                "room", "roomLength", "roomTone", "roomWidth", "roomDuck" })
         {
             auto& p = parameterFor(processor.getParameters(), id);
             p.beginChangeGesture();
@@ -220,43 +230,50 @@ void PhoqerView::panic()
     processor.panic();
 }
 
-// A sound as one line of text, to paste into a message and back: "PHOQER character=0 behavior=2 boom=0.750 ..."
-void PhoqerView::copySettings()
+// A sound as one line of text, to paste into a message and back: "PHOQER character=0 behavior=2 boom=0.750 ...".
+// Drawn ARP steps and KYRAX (only which one it is, never the voice itself) come after the knobs.
+juce::String PhoqerView::settingsText() const
 {
+    const auto sound = presets.capture({});
     juce::String text = "PHOQER";
     for (const auto& id : PresetLibrary::parameterIds())
-        if (auto* v = processor.getParameters().getRawParameterValue(id))
-            text << " " << id << "=" << juce::String(v->load(), 3);
-    juce::SystemClipboard::copyTextToClipboard(text);
+        if (const auto v = sound.values.find(id); v != sound.values.end())
+            text << " " << id << "=" << juce::String(v->second, 3);
+    if (sound.arpLanes != PhoqerAudioProcessor::canonicalArpLanes({})) text << " arpLanes=" << sound.arpLanes;
+    if (static_cast<bool>(juce::JSON::parse(sound.voiceSelection)["selected"])) text << " voice=" << juce::Base64::toBase64(sound.voiceSelection);
+    return text;
+}
+
+void PhoqerView::copySettings()
+{
+    juce::SystemClipboard::copyTextToClipboard(settingsText());
     showMessage("COPY SETTINGS", { "THE SOUND IS ON THE CLIPBOARD.", "~PASTE IT IN A MESSAGE, OR BACK HERE" });
 }
 
 void PhoqerView::pasteSettings()
 {
-    const auto tokens = juce::StringArray::fromTokens(juce::SystemClipboard::getTextFromClipboard().trim(), " \t\r\n", {});
+    if (! useSettings(juce::SystemClipboard::getTextFromClipboard()))
+        showMessage("PASTE SETTINGS", { "NO PHOQER SOUND ON THE CLIPBOARD.", "~COPY ONE WITH EDIT > COPY SETTINGS" });
+}
+
+// A line from an older PHOQER lacks the newer knobs: they go to their defaults, as with an older preset.
+bool PhoqerView::useSettings(const juce::String& text)
+{
+    const auto tokens = juce::StringArray::fromTokens(text.trim(), " \t\r\n", {});
     const auto ids = PresetLibrary::parameterIds();
-    std::vector<std::pair<juce::String, float>> values;
+    Preset sound;
     if (tokens.size() > 1 && tokens[0] == "PHOQER")
         for (int i = 1; i < tokens.size(); ++i)
         {
             const auto key = tokens[i].upToFirstOccurrenceOf("=", false, false);
-            if (ids.contains(key) && tokens[i].containsChar('='))
-                values.emplace_back(key, tokens[i].fromFirstOccurrenceOf("=", false, false).getFloatValue());
+            const auto word = tokens[i].fromFirstOccurrenceOf("=", false, false);
+            if (key == "arpLanes") sound.arpLanes = word;
+            else if (juce::MemoryOutputStream voice; key == "voice" && juce::Base64::convertFromBase64(voice, word)) sound.voiceSelection = voice.toUTF8();
+            else if (const float value = word.getFloatValue(); ids.contains(key) && tokens[i].containsChar('=') && std::isfinite(value))
+                sound.values[key] = value;
         }
-    if (values.empty())
-    {
-        showMessage("PASTE SETTINGS", { "NO PHOQER SOUND ON THE CLIPBOARD.", "~COPY ONE WITH EDIT > COPY SETTINGS" });
-        return;
-    }
-    history.performAsOne([this, &values]
-    {
-        for (const auto& [id, value] : values)
-        {
-            auto& p = parameterFor(processor.getParameters(), id.toRawUTF8());
-            p.beginChangeGesture();
-            p.setValueNotifyingHost(p.convertTo0to1(value));
-            p.endChangeGesture();
-        }
-    });
+    if (sound.values.empty()) return false;
+    history.performAsOne([this, &sound] { presets.apply(sound); });
+    return true;
 }
 }

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace phoqer
 {
@@ -27,7 +28,7 @@ public:
 
     void reset() noexcept
     {
-        position = -1;
+        position = stopped;
         level.fill(0.0f);
         phase = 0.0;
     }
@@ -42,11 +43,11 @@ public:
         phase = 0.0;
     }
 
-    bool isPlaying() const noexcept { return position != -1; }
+    bool isPlaying() const noexcept { return position != stopped; }
 
     void process(AudioBuffer& output) noexcept
     {
-        if (position == -1)
+        if (position == stopped)
             return;
         const long length = static_cast<long>(seconds * sampleRate);
         const double twoPi = 6.283185307179586;
@@ -96,7 +97,8 @@ private:
     static constexpr float gain = 0.016f;
     double sampleRate = 48000.0, f0 = 65.41, phase = 0.0;
     int lowest = 1;
-    long position = -1;
+    static constexpr long stopped = std::numeric_limits<long>::min();     // no countdown to the start can meet it
+    long position = stopped;
     float smoothing = 0.01f;
     std::array<float, rows> level {};
 };

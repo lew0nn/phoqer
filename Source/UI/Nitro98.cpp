@@ -141,7 +141,7 @@ void SegmentButton98::paintButton(juce::Graphics& g, bool, bool down)
     const auto r = getLocalBounds().toFloat();
     const bool on = getToggleState();
     button98(g, r, on || down);     // PHOQER's own pressed look; the text stays still
-    drawText(g, getButtonText(), r, pixelFont(8.0f, true), on ? juce::Colour(90, 40, 170) : juce::Colours::black, juce::Justification::centred);
+    drawText(g, getButtonText(), r, pixelFont(8.0f, true), on ? picked : juce::Colours::black, juce::Justification::centred);
 }
 
 namespace

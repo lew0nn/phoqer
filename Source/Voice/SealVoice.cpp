@@ -138,6 +138,7 @@ void SealVoice::startNote(int midiChannel, int midiNoteNumber, float velocity,
     muffled = 0.0f;
     muffleAmount = macros.behaviorMode == BehaviourMode::murmur ? 1.0f : 0.0f;
     flutterPhase = random.nextFloat();
+    moodHits = 0;
     wailHoldAmount = macros.wailHold ? 1.0f : 0.0f;     // a note started with the lock on is locked from the start
     thumpPhase = 0.0;
     // BARK scales the punch and the kick, 0.15x to 2.6x (1x at the default 0.35).
@@ -159,14 +160,20 @@ void SealVoice::startNote(int midiChannel, int midiNoteNumber, float velocity,
     pitchWheelMoved(currentPitchWheelPosition);
     smoothBend.setCurrentAndTargetValue(pitchWheelSemitones);
 
-    // ADSR comes from the character preset. BARK stretches or tightens the
-    // attack: twice as slow at 0, a quarter at 1, as measured at the default.
+    // ADSR comes from the character preset, the attack through BARK and ATTACK (attackSeconds).
     AdsrEnvelope::Parameters envelope;
-    envelope.attack = preset->attackSeconds * std::exp2((0.35f - macros.bark) * 3.0f);
+    envelope.attack = attackSeconds(preset->attackSeconds, macros.bark, macros.attack);
     envelope.decay = preset->decaySeconds;
     envelope.sustain = preset->sustainLevel;
-    envelope.release = preset->releaseSeconds;
     amplitudeEnvelope.setParameters(envelope);
+    // A faster attack than the seal's own also speeds its onset pitch move up (GROAN scoops up 3.5 semitones: heard in
+    // full, a fast note sounds flat), and a slower one takes the kick away, which would knock before the note is there.
+    const auto natural = attackSeconds(preset->attackSeconds, macros.bark, 0.0f);
+    const auto speed = natural / envelope.attack;     // over 1: faster than its own
+    gestureScale = std::sqrt(std::min(1.0f, 1.0f / speed));
+    thumpScale = std::min(1.0f, speed);
+    // A long swell spends the call's loudest part getting there, so without it a note is 1.5 to 3 dB louder: taken back.
+    attackGain = std::exp2(-2.0f / 6.0206f * std::sqrt(std::min(1.5f, std::max(0.0f, natural - envelope.attack) / 0.62f)));
     amplitudeEnvelope.noteOn();
 
     telemetry.velocity = currentVelocity;
@@ -220,7 +227,8 @@ void SealVoice::stopNote(bool allowTailOff)
 
     if (allowTailOff)
     {
-        amplitudeEnvelope.noteOff();
+        if (releasing && macros.release >= 0.0005f) return;     // the same key again, or the DAW's stop: a chosen RELEASE never starts over
+        amplitudeEnvelope.releaseIn(releaseSeconds(preset->releaseSeconds, macros.release));     // where the knob is now
         behaviour.noteOff();
         releasing = true;
         return;
@@ -369,7 +377,7 @@ SealVoice::PitchParts SealVoice::pitchMotion(SampleControl& c, float dt, float e
     // The onset pitch gesture comes from the character preset table, which
     // holds the contour measured from the reference recordings. It settles
     // to its last value and holds, so a sustained note stays in tune.
-    const auto gestureLength = preset->gestureSeconds > 0.0f ? preset->gestureSeconds : 0.25f;
+    const auto gestureLength = (preset->gestureSeconds > 0.0f ? preset->gestureSeconds : 0.25f) * gestureScale;
     p.contour = belch ? belchPitch(noteAgeSeconds)
                       : pitchContourAt(preset->pitchContour, noteAgeSeconds / gestureLength)
                       * preset->gestureDepth * 0.74f * expression;
@@ -408,8 +416,14 @@ gestures::ModeMotion SealVoice::moodMotion(const MacroState& m, float dt) noexce
     if (wailHoldAmount != holdTarget)
         wailHoldAmount = holdTarget > wailHoldAmount ? std::min(holdTarget, wailHoldAmount + dt / 0.15f)
                                                      : std::max(holdTarget, wailHoldAmount - dt / 0.15f);
+    // A new speed waits for the next beat of the note: every speed hits there, so nothing jumps.
+    const int beat = static_cast<int>(noteBeats);
+    if (moodHits == 0 || beat != moodBeat || m.behaviorMode != moodOfHits)
+        moodHits = 1 + (m.behaviorMode == BehaviourMode::honk ? m.honkSpeed : m.barkSpeed);
+    moodBeat = beat;
+    moodOfHits = m.behaviorMode;
     return modeMotion(belch ? BehaviourMode::call : m.behaviorMode,
-                      noteBeats, m.tempoBpm, m.wailBend, wailHoldAmount);
+                      noteBeats, m.tempoBpm, moodHits, m.wailBend, wailHoldAmount);
 }
 
 // The mouth: the call's vowel moved by the mood and the voice's own colour, or the vowel map's.
@@ -437,7 +451,7 @@ float SealVoice::moodLevel(const SampleControl& c) noexcept
             trimSlot = levelSlot;
             trimGain = fastExp2(modeTrimDb[levelSlot][mode] / 6.0206f);
         }
-        gain *= trimGain;
+        gain *= trimGain * attackGain;
     }
     return gain;
 }
@@ -477,7 +491,7 @@ float SealVoice::nextSample(const SampleControl& c, float dt) noexcept
         thumpPhase += baseFrequency * sweep * dt;
         thumpPhase = wrapPhase(thumpPhase);
         value += fastSin2Pi(thumpPhase)
-               * preset->thump * barkScale * fastExp(-noteAgeSeconds / 0.040f)
+               * preset->thump * thumpScale * barkScale * fastExp(-noteAgeSeconds / 0.040f)
                * (0.05f + 0.13f * currentVelocity) * 1.6f;
     }
 

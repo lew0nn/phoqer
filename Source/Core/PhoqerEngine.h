@@ -5,6 +5,7 @@
 #include "MidiEvent.h"
 #include "PhoqerTypes.h"
 #include "../DSP/FdnSpace.h"
+#include "../DSP/RoomStage.h"
 #include "../DSP/Chorus.h"
 #include "../DSP/FishSong.h"
 #include "../DSP/OutputStage.h"
@@ -23,6 +24,9 @@ public:
 
     void prepare(double sampleRate, int maximumBlockSize, int numChannels);
     void reset();
+    void setRooms(RoomStage* r) noexcept { rooms = r; }     // before prepare()
+    void endAllNotes();                         // reset, but the mod wheel stays: it doesn't spring back
+    bool busy() const noexcept;                 // a voice, a strummed note, the ARP or the fish song still has something to play
     void process(AudioBuffer& output, const MidiEvent* events, int eventCount,
                  const MacroState& macros, float outputDecibels);
 
@@ -49,7 +53,7 @@ private:
     bool arpActive() const noexcept { return macros.arp.on && macros.loadedVoice != nullptr; }
     void arpKey(const MidiEvent&, int sampleInBlock) noexcept;     // a key goes down or up while ARP is on
     void arpRun(AudioBuffer& output, int& cursor, int target);     // renders to target, playing the steps due on the way
-    void arpClear(int sampleInBlock) noexcept;                     // ARP switched off or panic: the step note ends, keys forgotten
+    void arpClear(int sampleInBlock, int channel = -1) noexcept;   // ARP switched off, or all notes off on a channel: the step note ends, keys forgotten
     int arpSequence(std::array<int, 48>& out) const noexcept;      // the notes one cycle plays, from the keys, pattern and octaves
     double arpStepSamples() const noexcept;
     double arpStepBeats() const noexcept;
@@ -96,7 +100,6 @@ private:
     std::array<PendingNote, 64> pending {};     // NITRO's strummed notes waiting for their sample
     int64_t clock = 0, blockStart = 0;          // samples since prepare
     int64_t silentSamples = 0;                  // output below -100 dB this long in a row; a second of it puts the engine to sleep
-    bool busy() const noexcept;                 // a voice, a strummed note, the ARP or the fish song still has something to play
     double sampleRate = 44100.0;
     MacroState macros;                          // this block's knobs (YAP moves VOWEL in it)
     float yapVowel = 0.35f;
@@ -114,7 +117,8 @@ private:
     bool keyUp(int channel, int note) noexcept;     // true when the key was in the list
     SealVoice* monoNote() noexcept;                 // MONO: the note a key (or the pedal) still holds, if any
     Chorus chorusStage;      // DETUNE
-    FdnSpace spaceStage;     // REVERB (SPACE)
+    FdnSpace spaceStage;     // REVERB (SPACE): CAVE
+    RoomStage* rooms = nullptr;     // SPACE's other rooms
     OutputStage outputStage;
     FishSong fishSong;       // the fed seal sings the fish
     int fishSongs = 0;

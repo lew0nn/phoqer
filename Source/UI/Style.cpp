@@ -189,19 +189,10 @@ juce::Rectangle<float> windowTitleBar(juce::Rectangle<float> r, float titleHeigh
     return { r.getX() + 4.0f, r.getY() + 4.0f, r.getWidth() - 8.0f, titleHeight };
 }
 
-juce::Rectangle<float> window98(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title,
-                                const Palette& palette, bool active, float titleHeight)
+juce::ColourGradient titleBarGradient(const Palette& palette, juce::Rectangle<float> bar, bool active)
 {
-    using namespace win98;
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
-    g.fillRect(r.translated(4.0f, 4.0f));
-    g.setColour(face);
-    g.fillRect(r);
-    bevel(g, r, true);
-    const auto bar = windowTitleBar(r, titleHeight);
     const auto from = active ? palette.accent.darker(0.35f) : palette.accent.darker(1.3f);
     const auto to = active ? palette.secondary.darker(0.15f) : palette.secondary.darker(1.6f);
-    g.setGradientFill(juce::ColourGradient(from, bar.getX(), 0.0f, to, bar.getRight(), 0.0f, false));
     if(palette.accent==juce::Colour(150,96,255))
     {
         const auto& source=paletteFor(2);
@@ -219,8 +210,22 @@ juce::Rectangle<float> window98(juce::Graphics& g, juce::Rectangle<float> r, con
             holo=juce::ColourGradient(kyraxTitle(0),bar.getX(),0,kyraxTitle(1),bar.getRight(),0,false);
             for(int stop=1;stop<64;++stop)holo.addColour(stop/64.0,kyraxTitle(stop/64.0f));
         }
-        g.setGradientFill(holo);
+        return holo;
     }
+    return { from, bar.getX(), 0.0f, to, bar.getRight(), 0.0f, false };
+}
+
+juce::Rectangle<float> window98(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title,
+                                const Palette& palette, bool active, float titleHeight)
+{
+    using namespace win98;
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRect(r.translated(4.0f, 4.0f));
+    g.setColour(face);
+    g.fillRect(r);
+    bevel(g, r, true);
+    const auto bar = windowTitleBar(r, titleHeight);
+    g.setGradientFill(titleBarGradient(palette, bar, active));
     // A single rectangle stays opaque across fractional DPI/zoom transforms.
     g.fillRect(bar);
     drawText(g, title, bar.reduced(4.0f, 0.0f), pixelFont(titleHeight >= 20.0f ? 12.0f : 10.0f, true), juce::Colours::white);
@@ -249,6 +254,19 @@ void statusBar(juce::Graphics& g, juce::Rectangle<float> r, const juce::StringAr
         bevel(g, cell, false);
         drawText(g, field, cell.reduced(5.0f, 0.0f), pixelFont(crispPixelPoints), &field == &fields.getReference(fields.size() - 1) ? lastColour : juce::Colours::black);
         x += each;
+    }
+}
+
+void emptyStatusBar(juce::Graphics& g, juce::Rectangle<float> r, const juce::StringArray& names)
+{
+    const float each = r.getWidth() / static_cast<float>(juce::jmax(1, names.size()));
+    for (int i = 0; i < names.size(); ++i)
+    {
+        const juce::Rectangle<float> cell { r.getX() + static_cast<float>(i) * each, r.getY(), each - 3.0f, r.getHeight() };
+        bevel(g, cell, false);
+        const auto text = cell.reduced(5.0f, 0.0f);
+        drawText(g, names[i], text.translated(1.0f, 1.0f), pixelFont(crispPixelPoints), win98::light);
+        drawText(g, names[i], text, pixelFont(crispPixelPoints), win98::shadow);
     }
 }
 

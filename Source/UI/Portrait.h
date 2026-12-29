@@ -10,6 +10,8 @@
 
 namespace phoqer::ui
 {
+juce::Image loadImage(const char* originalFilename);     // a picture from PHOQER's own resources
+
 // What the portrait shows: the engine's face telemetry plus the manic grin amount (0..1).
 struct Expression
 {

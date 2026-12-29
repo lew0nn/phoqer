@@ -53,6 +53,7 @@ class SegmentButton98 final : public juce::Button
 public:
     explicit SegmentButton98(const juce::String& text) : juce::Button(text) {}
     std::function<void()> onPick;
+    juce::Colour picked { 90, 40, 170 };     // the text of the one that is on
     void paintButton(juce::Graphics&, bool over, bool down) override;
     void clicked() override { if (onPick) onPick(); }
 };

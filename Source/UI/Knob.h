@@ -25,6 +25,7 @@ public:
         bool big = true;                // big dials carry their name above, in the large font
         Layout layout = Layout::mixer;
         std::function<juce::String(double)> format;
+        std::function<double()> restPosition;     // ATTACK: value 0 means the seal's own time, and the dial rests there (0..1)
         float nameY = 111.0f, boxY = 134.0f, boxH = 26.0f, valueSize = 16.0f;     // small mixer dials: name and value field
     };
 
@@ -35,6 +36,8 @@ public:
     // Shift held while dragging: the knob follows the mouse at fineDragScale speed, for exact values.
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    double valueToProportionOfLength(double) override;
+    double proportionOfLengthToValue(double) override;
     static constexpr float fineDragScale = 0.15f;
 
 private:

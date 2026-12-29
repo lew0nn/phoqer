@@ -50,6 +50,23 @@ constexpr KyraxBuiltIn kyraxBuiltIns[] {
 };
 
 bool same(float a, float b) { return std::abs(a - b) < 0.0015f; }
+
+// A preset file from disk; false when it isn't one.
+bool readPreset(const juce::File& f, Preset& p)
+{
+    const auto xml = juce::parseXML(f);
+    if (xml == nullptr || ! xml->hasTagName("PHOQERPRESET")) return false;
+    // In PHOQER's own folder the file's name counts, so a copied or renamed file is its own preset.
+    const auto fileName = f.getFileNameWithoutExtension();
+    p.name = (f.getParentDirectory() == PresetLibrary::folder() ? fileName : xml->getStringAttribute("name", fileName)).toUpperCase();
+    p.file = f;
+    p.voiceSelection = xml->getStringAttribute("loadedVoiceSelection");
+    p.arpLanes = PhoqerAudioProcessor::canonicalArpLanes(xml->getStringAttribute("arpLanes"));
+    for (auto* e : xml->getChildWithTagNameIterator("PARAM"))
+        if (const auto value = static_cast<float>(e->getDoubleAttribute("value")); std::isfinite(value))     // "nan" in a damaged file would crash the engine
+            p.values[e->getStringAttribute("id")] = value;
+    return true;
+}
 }
 
 PresetLibrary::PresetLibrary(PhoqerAudioProcessor& p) : processor(p),state(p.getParameters())
@@ -70,7 +87,8 @@ juce::StringArray PresetLibrary::parameterIds()
 {
     return { "character", "behavior", "boom", "air", "bark", "space", "vowel", "detune", "tide", "glide", "wailBend", "wailHold", "mono",
              "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1", "nitroLevel2", "nitroLevel3",
-             "nitroWidth", "nitroStrum", "nitroDetune", "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" };
+             "nitroWidth", "nitroStrum", "nitroDetune", "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves",
+             "attack", "room", "roomLength", "roomTone", "roomWidth", "roomDuck", "release", "honkSpeed", "barkSpeed" };
 }
 
 void PresetLibrary::refresh()
@@ -109,17 +127,7 @@ void PresetLibrary::refresh()
     auto files = folder().findChildFiles(juce::File::findFiles, false, juce::String("*") + fileExtension);
     files.sort();
     for (const auto& f : files)
-        if (auto xml = juce::parseXML(f); xml != nullptr && xml->hasTagName("PHOQERPRESET"))
-        {
-            Preset p;
-            p.name = xml->getStringAttribute("name", f.getFileNameWithoutExtension()).toUpperCase();
-            p.file = f;
-            p.voiceSelection=xml->getStringAttribute("loadedVoiceSelection");
-            p.arpLanes = PhoqerAudioProcessor::canonicalArpLanes(xml->getStringAttribute("arpLanes"));
-            for (auto* e : xml->getChildWithTagNameIterator("PARAM"))
-                p.values[e->getStringAttribute("id")] = static_cast<float>(e->getDoubleAttribute("value"));
-            presets.push_back(p);
-        }
+        if (Preset p; readPreset(f, p)) presets.push_back(p);
     current = -1;
     for (size_t i = 0; i < presets.size(); ++i)
         if (presets[i].name == currentName) current = static_cast<int>(i);
@@ -141,7 +149,8 @@ void PresetLibrary::apply(const Preset& p)
 {
     for (const auto* id : { "glide", "wailBend", "wailHold", "mono", "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1",
                             "nitroLevel2", "nitroLevel3", "nitroWidth", "nitroStrum", "nitroDetune",
-                            "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" })     // older presets predate these: the default, not the last one
+                            "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves", "attack",
+                            "room", "roomLength", "roomTone", "roomWidth", "roomDuck", "release", "honkSpeed", "barkSpeed" })     // older presets predate these: the default, not the last one
         if (p.values.find(id) == p.values.end())
             if (auto* param = state.getParameter(id))
             {
@@ -180,21 +189,22 @@ void PresetLibrary::load(int index)
 
 bool PresetLibrary::loadFile(const juce::File& f)
 {
-    auto xml = juce::parseXML(f);
-    if (xml == nullptr || ! xml->hasTagName("PHOQERPRESET")) return false;
     Preset p;
-    p.name = xml->getStringAttribute("name", f.getFileNameWithoutExtension()).toUpperCase();
-    p.file = f;
-    p.voiceSelection=xml->getStringAttribute("loadedVoiceSelection");
-    p.arpLanes = PhoqerAudioProcessor::canonicalArpLanes(xml->getStringAttribute("arpLanes"));
-    for (auto* e : xml->getChildWithTagNameIterator("PARAM"))
-        p.values[e->getStringAttribute("id")] = static_cast<float>(e->getDoubleAttribute("value"));
+    if (! readPreset(f, p)) return false;
     apply(p);
     loaded = p;
     hasLoaded = true;
     remember(p.name);
     refresh();
+    current = -1;     // a file from elsewhere has no place in the list
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (presets[i].file == f) current = static_cast<int>(i);
     return true;
+}
+
+void PresetLibrary::revert()
+{
+    if (hasLoaded) apply(loaded);
 }
 
 juce::String PresetLibrary::loadedName() const

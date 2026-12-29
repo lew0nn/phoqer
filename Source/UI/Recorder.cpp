@@ -22,6 +22,7 @@ bool Recorder::start(double sampleRate, int numChannels, juce::int64 countInSamp
     if (w == nullptr) return false;
     stream.release();                                    // the writer owns the stream now
     samplesWritten = 0;
+    samplesMissing = 0;
     countIn = std::max<juce::int64>(0, countInSamples);
     writer = std::make_unique<juce::AudioFormatWriter::ThreadedWriter>(w.release(), thread, 32768);
     const juce::ScopedLock sl(writerLock);
@@ -59,8 +60,7 @@ void Recorder::process(const juce::AudioBuffer<float>& buffer)
     if (count <= 0) return;
     std::array<const float*, 8> channels {};
     for (int c = 0; c < std::min(buffer.getNumChannels(), 8); ++c) channels[static_cast<size_t>(c)] = buffer.getReadPointer(c, skip);
-    if (w->write(channels.data(), count))
-        samplesWritten += count;
+    (w->write(channels.data(), count) ? samplesWritten : samplesMissing) += count;
 }
 
 juce::File Recorder::folder()

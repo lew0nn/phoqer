@@ -125,6 +125,29 @@ juce::String installScript(const juce::File& installer, const juce::String& sha2
     return script;
 }
 
+juce::int64 processId()
+{
+   #if JUCE_WINDOWS
+    return static_cast<juce::int64>(GetCurrentProcessId());
+   #else
+    return 0;
+   #endif
+}
+
+bool isRunning(juce::int64 process)
+{
+   #if JUCE_WINDOWS
+    const auto handle = process > 0 ? OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process)) : nullptr;
+    if (handle == nullptr) return false;
+    const bool running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+    CloseHandle(handle);
+    return running;
+   #else
+    juce::ignoreUnused(process);
+    return false;
+   #endif
+}
+
 bool installWhenClosed(const juce::File& installer, const juce::String& sha256, bool reopenThisApp, const juce::File& appFolder, const juce::File& vst3Folder)
 {
    #if JUCE_WINDOWS

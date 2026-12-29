@@ -19,10 +19,21 @@ applicable to the selected modules.
 
 The VST3 SDK bundled by JUCE is available under the Steinberg VST3 License or GPLv3.
 PHOQER uses the GPLv3-compatible option alongside AGPLv3. Its license texts are retained
-under `vendor/JUCE/modules/juce_audio_processors/format_types/VST3_SDK/`.
+under `vendor/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK/`.
 
 VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other
 countries. Compatibility wording does not imply endorsement.
+
+## Monocypher
+
+Monocypher 4.0.2 (https://monocypher.org) checks the signature of KYRAX's unlock. It is available
+under a BSD 2-Clause license or CC0; its license is in `Source/ThirdParty/monocypher/LICENCE.md`.
+
+## Freedoom
+
+A few small pictures on the TV in the POOL room are made from the artwork of the
+Freedoom project (https://freedoom.github.io), provided under a BSD 3-Clause license.
+Its notice is retained in `LICENSES/Freedoom.txt`.
 
 ## Roboto
 

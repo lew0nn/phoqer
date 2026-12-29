@@ -22,6 +22,7 @@ void FofBank::reset() noexcept
 {
     for (auto& formant : formants)
         formant.reset();
+    skirts.reset();
     pulse.reset();
     bass.reset();
     fundamentalCos = 1.0f;
@@ -89,7 +90,12 @@ FormantSpec FofBank::shapeFormant(const FormantSpec& base, size_t index,
     // BOOM is the size of the animal: a longer vocal tract puts every resonance
     // lower, so all five move together, about 20 percent either way from the
     // default (0.5). It also strengthens the source band: more chest.
-    spec.frequency *= std::exp2((0.5f - macros.boom) * 0.56f);
+    if (macros.boom != boomOf)
+    {
+        boomOf = macros.boom;
+        boomScale = std::exp2((0.5f - macros.boom) * 0.56f);
+    }
+    spec.frequency *= boomScale;
     if (index == 0)
     {
         spec.gain *= 1.0f + 0.85f * macros.boom;
@@ -180,17 +186,21 @@ float FofBank::process(double frequencyHz, const CharacterPreset& preset,
     const auto tick = pulse.advance(frequencyHz, preset, random, growl, rasp);
     if (tick.trigger)
     {
-        const auto skirt = static_cast<double>(preset.attackSkirtSeconds)
-                         * (1.0 - 0.35 * clamp(0.0f, 1.0f, macros.air));
+        const auto cycle = skirts.begin(static_cast<double>(preset.attackSkirtSeconds) * (1.0 - 0.35 * clamp(0.0f, 1.0f, macros.air)),
+                                        sampleRate, tick.offsetSamples);
         for (size_t index = 0; index < formants.size(); ++index)
+        {
+            formants[index].open(cycle);
             formants[index].trigger(
                 shapeFormant(preset.formants[index], index, macros, vocal, frequencyHz, preset),
-                tick.periodSamples, skirt, tick.amplitude, tick.offsetSamples);
+                tick.periodSamples, cycle, tick.amplitude, tick.offsetSamples);
+        }
     }
 
+    skirts.advance();
     float voiced = 0.0f;
     for (auto& formant : formants)
-        voiced += formant.process();
+        voiced += formant.process(skirts);
 
     // The fundamental sine. FOF grains put energy only near the formants, so
     // without this a bass character with a 1 kHz first formant has no low end.

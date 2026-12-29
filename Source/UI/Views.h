@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../Core/FaceTelemetry.h"
+#include "Nitro98.h"
 #include "Portrait.h"
 
 #include <array>
@@ -121,13 +122,13 @@ private:
     bool qwertyLabels = false;
 };
 
-// Win98 menu bar: EDIT, VIEW, PRESET, HELP. It only draws the titles (the open one pressed in) and
+// Win98 menu bar: EDIT, VIEW, PRESET, TOOLS, HELP. It only draws the titles (the open one pressed in) and
 // reports clicks; the editor builds each menu. The underlined first letter opens it with Alt.
 class MenuBar98 final : public juce::Component
 {
 public:
-    static constexpr const char* items[] { "EDIT", "VIEW", "PRESET", "HELP" };
-    static constexpr int itemCount = 4;
+    static constexpr const char* items[] { "EDIT", "VIEW", "PRESET", "TOOLS", "HELP" };
+    static constexpr int itemCount = 5;
 
     std::function<void(int)> onOpen;
     void setOpenIndex(int index);
@@ -293,20 +294,55 @@ private:
     PopOut98 popOut { *this, [this] { return getLocalBounds(); } };
 };
 
-// WAIL BEND: a small raised panel beside the WAIL button. A slider from 0 to 24 semitones and the value,
-// which a double-click turns into a box to type in. Any click outside closes it.
-class WailBendPanel98 final : public juce::Component
+// A small raised panel beside a mood's button, with what that mood has to set. Any click outside closes it.
+class MoodPanel98 : public juce::Component
+{
+public:
+    MoodPanel98();
+    ~MoodPanel98() override;
+    void open(juce::Rectangle<int> beside, juce::Component* opener);     // clicks on the opener are not "outside"
+    virtual void close();
+    void mouseDown(const juce::MouseEvent& e) override { popOut.mouseDown(e); }     // drag it by its background
+    void mouseDrag(const juce::MouseEvent& e) override { popOut.mouseDrag(e); }
+
+protected:
+    void paintFrame(juce::Graphics&, const juce::String& title);
+
+private:
+    struct Outside final : juce::MouseListener     // listens to every click while open: one outside closes the panel
+    {
+        explicit Outside(MoodPanel98& p) : panel(p) {}
+        void mouseDown(const juce::MouseEvent&) override;
+        MoodPanel98& panel;
+    } outside { *this };
+    juce::Component* opener = nullptr;
+    PopOut98 popOut { *this, [this] { return getLocalBounds(); } };
+};
+
+// HONK SPEED and BARK SPEED: how often the mood hits, on four small buttons.
+class SpeedPanel98 final : public MoodPanel98
+{
+public:
+    SpeedPanel98(juce::RangedAudioParameter& speed, const juce::String& title);
+    void setCharacter(int);
+    void paint(juce::Graphics& g) override { paintFrame(g, title); }
+    void resized() override;
+
+private:
+    juce::String title;
+    std::array<std::unique_ptr<SegmentButton98>, 4> buttons;
+    juce::ParameterAttachment attachment;
+};
+
+// WAIL BEND: a slider from 0 to 24 semitones and the value, which a double-click turns into a box to type in.
+class WailBendPanel98 final : public MoodPanel98
 {
 public:
     WailBendPanel98(juce::RangedAudioParameter& bend, juce::RangedAudioParameter& hold);
-    ~WailBendPanel98() override;
     void setCharacter(int);
-    void open(juce::Rectangle<int> beside, juce::Component* opener);     // clicks on the opener are not "outside"
-    void close();
+    void close() override;
     void paint(juce::Graphics&) override;
     void resized() override;
-    void mouseDown(const juce::MouseEvent& e) override { popOut.mouseDown(e); }     // drag it by its background
-    void mouseDrag(const juce::MouseEvent& e) override { popOut.mouseDrag(e); }
     juce::Slider slider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label value;
     struct Padlock final : juce::Button     // pressed in: RISE AND HOLD
@@ -317,18 +353,9 @@ public:
     std::function<void()> onBeginEdit;
 
 private:
-    struct Outside final : juce::MouseListener     // listens to every click while open: one outside closes the panel
-    {
-        explicit Outside(WailBendPanel98& p) : panel(p) {}
-        void mouseDown(const juce::MouseEvent&) override;
-        WailBendPanel98& panel;
-    } outside { *this };
     void show(float);
     juce::SliderParameterAttachment attachment;
     juce::ButtonParameterAttachment lockAttachment;
-    juce::Component* opener = nullptr;
-    int character = 0;
-    PopOut98 popOut { *this, [this] { return getLocalBounds(); } };
 };
 
 // A small LCD readout that is also a button: the BPM, which opens METRO.EXE.
@@ -340,7 +367,9 @@ public:
     void setText(const juce::String& t) { if (t != shown) { shown = t; repaint(); } }
     void paintButton(juce::Graphics&, bool over, bool down) override;
     // Dragged up or down: onDrag gets the change in whole steps (3 px each); a drag never counts as a click.
+    // onDragging(true / false) comes before the first step and when the mouse is let go.
     std::function<void(int steps)> onDrag;
+    std::function<void(bool)> onDragging;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -448,6 +477,7 @@ public:
 
 private:
     void finish(int button);
+    float rowHeight() const;
     float linesHeight() const;
 
     Spec spec;

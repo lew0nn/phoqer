@@ -18,7 +18,10 @@ class FdnSpace
 public:
     void prepare(double sampleRate, int maxBlockSize);
     void reset() noexcept;
-    void process(AudioBuffer& buffer, float spaceAmount) noexcept;
+    void process(AudioBuffer& buffer, float spaceAmount, float lengthScale = 1.0f, bool roomOnly = false) noexcept;
+    static double seconds(float spaceAmount) noexcept { return 0.9 + 3.1 * spaceAmount; }     // how long the lows ring: a short room to a cave
+    float getTailPeak() const noexcept { return tailPeak; }
+    float getMix() const noexcept { return wet.getCurrentValue(); }
 
 private:
     static constexpr int lineCount = 8;
@@ -67,7 +70,7 @@ private:
     std::array<double, lineCount> modPhase {};
     std::array<double, lineCount> modStep {};
     float modDepth = 0.0f;                       // samples
-    float lastAmount = -1.0f;
+    float lastAmount = -1.0f, lastLength = 1.0f;
     float preDelay = 0.0f;
     float wetTrim = 1.0f;
     std::array<float, lineCount> gainLow {}, gainHigh {};

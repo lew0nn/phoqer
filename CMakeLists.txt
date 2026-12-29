@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-set(PHOQER_VERSION "1.1.3" CACHE STRING "PHOQER version")
+set(PHOQER_VERSION "1.2.0" CACHE STRING "PHOQER version")
 project(PHOQER VERSION ${PHOQER_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -22,6 +22,26 @@ juce_add_binary_data(PHOQER_UIAssets
         resources/ui/Ice/ice_seal.png
         resources/ui/Kyrax/kyrax_seal.png
         resources/ui/Red/red_seal.png
+        resources/ui/Rooms/room_cave.bin
+        resources/ui/Rooms/room_ice.bin
+        resources/ui/Rooms/room_pool.bin
+        resources/ui/Rooms/room_stad.bin
+        resources/ui/Rooms/seal_cave_0.bin
+        resources/ui/Rooms/seal_cave_1.bin
+        resources/ui/Rooms/seal_cave_2.bin
+        resources/ui/Rooms/seal_cave_3.bin
+        resources/ui/Rooms/seal_ice_0.bin
+        resources/ui/Rooms/seal_ice_1.bin
+        resources/ui/Rooms/seal_ice_2.bin
+        resources/ui/Rooms/seal_ice_3.bin
+        resources/ui/Rooms/seal_pool_0.bin
+        resources/ui/Rooms/seal_pool_1.bin
+        resources/ui/Rooms/seal_pool_2.bin
+        resources/ui/Rooms/seal_pool_3.bin
+        resources/ui/Rooms/seal_stad_0.bin
+        resources/ui/Rooms/seal_stad_1.bin
+        resources/ui/Rooms/seal_stad_2.bin
+        resources/ui/Rooms/seal_stad_3.bin
         resources/branding/app/phoqer-app-icon-256.png
         resources/branding/app/phoqer-app-icon-32.png
         resources/branding/app/kyrax-badge-32.png
@@ -30,6 +50,7 @@ juce_add_binary_data(PHOQER_UIAssets
         THIRD_PARTY_NOTICES.md
         LICENSES/Apache-2.0.txt
         LICENSES/Roboto-NOTICE.txt
+        LICENSES/Freedoom.txt
         resources/ui/Fonts/OFL-Silkscreen.txt
         resources/ui/Fonts/OFL-PressStart2P.txt)
 
@@ -104,6 +125,7 @@ set(PHOQER_ENGINE_SOURCES
     Source/DSP/BehaviourEngine.h
     Source/DSP/FdnSpace.cpp
     Source/DSP/FdnSpace.h
+    Source/DSP/RoomStage.h
     Source/DSP/Chorus.h
     Source/DSP/FishSong.h
     Source/DSP/FofBank.cpp
@@ -130,6 +152,11 @@ target_sources(PHOQER PRIVATE
     Source/VoiceSelection.h
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
+    Source/RoomConvolver.cpp
+    Source/RoomConvolver.h
+    Source/SpreadTransform.h
+    Source/RoomReverb.cpp
+    Source/RoomReverb.h
     ${PHOQER_ENGINE_SOURCES}
     Source/UI/Editor.cpp
     Source/UI/Editor.h
@@ -152,6 +179,11 @@ target_sources(PHOQER PRIVATE
     Source/UI/Presets.h
     Source/UI/Recorder.cpp
     Source/UI/Recorder.h
+    Source/UI/Pace.h
+    Source/UI/RoomMotion.cpp
+    Source/UI/RoomMotion.h
+    Source/UI/RoomView98.cpp
+    Source/UI/RoomView98.h
     Source/UI/Settings.cpp
     Source/UI/Settings.h
     Source/UI/StandaloneApp.cpp
@@ -171,8 +203,11 @@ target_compile_definitions(PHOQER PUBLIC
     JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
+    JUCE_USE_FLAC=0                 # recordings are WAV: the other formats would only make PHOQER 1 MB bigger
+    JUCE_USE_OGGVORBIS=0
+    JUCE_USE_WINDOWS_MEDIA_FORMAT=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=1)
 
 target_link_libraries(PHOQER PRIVATE
     PHOQER_UIAssets
@@ -185,6 +220,14 @@ target_link_libraries(PHOQER PRIVATE
     juce::juce_recommended_warning_flags)
 
 juce_generate_juce_header(PHOQER)
+
+# JUCE's windows, text and files are built for size. Whatever touches sound keeps the fastest code, bit for bit the same.
+if(MSVC)
+    foreach(module juce_core juce_events juce_data_structures juce_graphics juce_gui_basics juce_gui_extra juce_audio_formats juce_audio_devices juce_cryptography)
+        file(GLOB PHOQER_SMALL_SOURCES "${PHOQER_JUCE_SOURCE}/modules/${module}/${module}*.cpp")
+        set_source_files_properties(${PHOQER_SMALL_SOURCES} PROPERTIES COMPILE_OPTIONS "/O1")
+    endforeach()
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND TARGET PHOQER_Standalone)
     target_sources(PHOQER_Standalone PRIVATE resources/branding/app/phoqer-app-icon.rc)
 endif()
@@ -194,6 +237,7 @@ set(PHOQER_NOTICE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/Apache-2.0.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/Freedoom.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/Roboto-NOTICE.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Fonts/OFL-Silkscreen.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Fonts/OFL-PressStart2P.txt"
@@ -231,8 +275,11 @@ if(PHOQER_BUILD_HOST_CHECKS)
     juce_add_console_app(PHOQERVst3HostChecks PRODUCT_NAME "PHOQER VST3 Host Checks")
     target_sources(PHOQERVst3HostChecks PRIVATE Tests/Vst3HostChecks.cpp)
     target_include_directories(PHOQERVst3HostChecks PRIVATE Source)
-    target_compile_definitions(PHOQERVst3HostChecks PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(PHOQERVst3HostChecks PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_PLUGINHOST_LV2=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(PHOQERVst3HostChecks PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    if(APPLE)
+        target_link_libraries(PHOQERVst3HostChecks PRIVATE "-framework CoreAudioKit")     # AU hosting
+    endif()
 endif()
 if(PHOQER_BUILD_VISUAL_ACCEPTANCE)
     juce_add_console_app(PHOQERPluginChecks PRODUCT_NAME "PHOQER Plugin Checks")
@@ -242,6 +289,11 @@ if(PHOQER_BUILD_VISUAL_ACCEPTANCE)
     if(MSVC)
         target_link_options(PHOQERPluginChecks PRIVATE /DEBUG)
     endif()
+    juce_add_console_app(PHOQERRoomLab PRODUCT_NAME "PHOQER Room Lab")
+    target_sources(PHOQERRoomLab PRIVATE Tests/RoomLab.cpp)
+    target_include_directories(PHOQERRoomLab PRIVATE Source "${CMAKE_CURRENT_BINARY_DIR}/PHOQER_artefacts/JuceLibraryCode")
+    target_link_libraries(PHOQERRoomLab PRIVATE PHOQER PHOQER_UIAssets juce::juce_audio_utils juce::juce_dsp)
+    add_executable(PHOQERRoomPack Tests/RoomPack.cpp)     # packs the drawings into resources/ui/Rooms
     juce_add_console_app(PHOQERUIAcceptance PRODUCT_NAME "PHOQER UI Acceptance")
     target_sources(PHOQERUIAcceptance PRIVATE Tests/UiAcceptance.cpp)
     target_include_directories(PHOQERUIAcceptance PRIVATE Source "${CMAKE_CURRENT_BINARY_DIR}/PHOQER_artefacts/JuceLibraryCode")
@@ -275,6 +327,7 @@ endif()
 
 
 
+if(PHOQER_BUILD_SANITY)     # both need KYRAX's voice, which is not in the source
 juce_add_console_app(PHOQERTestChecks PRODUCT_NAME "PHOQER Test Checks")
 target_sources(PHOQERTestChecks PRIVATE Tests/TestBuildChecks.cpp)
 target_include_directories(PHOQERTestChecks PRIVATE Source "${CMAKE_CURRENT_BINARY_DIR}/PHOQER_artefacts/JuceLibraryCode")
@@ -283,6 +336,7 @@ juce_add_console_app(PHOQERShowcase PRODUCT_NAME "PHOQER Showcase")
 target_sources(PHOQERShowcase PRIVATE Tests/Showcase.cpp)
 target_include_directories(PHOQERShowcase PRIVATE Source "${CMAKE_CURRENT_BINARY_DIR}/PHOQER_artefacts/JuceLibraryCode")
 target_link_libraries(PHOQERShowcase PRIVATE PHOQER PHOQER_UIAssets juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography)
+endif()
 
 if(PHOQER_BUNDLE_KYRAX)
 add_custom_command(TARGET PHOQER_Standalone POST_BUILD

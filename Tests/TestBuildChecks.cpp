@@ -87,6 +87,18 @@ void arpLaneChecks(const phoqer::CharacterPreset& kyrax){
     seen.clear();run(true,full,seen);require(seen.size()>=2&&seen[0]==5&&seen[1]==6,"ARP lanes: not on the song's bar");
     seen.clear();require(run(false,rests,seen)==0&&seen.size()>=4,"ARP lanes: a rest still played");
 }
+// All notes off is for its own channel: the ARP keeps the other channel's keys. All sound off also drops NITRO notes that wait for their strum.
+void channelStopChecks(const phoqer::CharacterPreset& kyrax){
+    using T=phoqer::MidiEventType;constexpr int sr=48000,bs=480;phoqer::CharacterPreset snap=kyrax;phoqer::AudioBuffer buf(2,bs);
+    const auto run=[&](phoqer::PhoqerEngine& e,const phoqer::MacroState& m,std::vector<phoqer::MidiEvent> ev,int blocks){float top=0;for(int i=0;i<blocks;++i){e.process(buf,ev.data(),i==0?static_cast<int>(ev.size()):0,m,0);top=std::max(top,buf.getMagnitude(0,bs));}return top;};
+    for(int stopped:{0,1}){auto e=std::make_unique<phoqer::PhoqerEngine>();e->prepare(sr,bs,2);phoqer::MacroState m;m.loadedVoice=&snap;m.arp.on=true;m.arp.rate=1;m.tempoBpm=120;
+        run(*e,m,{{T::noteOn,0,0,60,.8f},{T::noteOn,0,1,67,.8f}},60);run(*e,m,{{T::allNotesOff,0,stopped,0,0}},30);const auto before=e->getLastArpStepAt();
+        run(*e,m,{},60);require(e->getLastArpStepAt()>before,"ARP: all notes off on one channel forgets the other channel's keys");
+        run(*e,m,{{T::allNotesOff,0,1-stopped,0,0}},30);const auto last=e->getLastArpStepAt();run(*e,m,{},60);require(e->getLastArpStepAt()==last&&e->getActiveVoiceCount()==0,"ARP: runs on after all notes off on both channels");}
+    auto e=std::make_unique<phoqer::PhoqerEngine>();e->prepare(sr,bs,2);phoqer::MacroState m;m.loadedVoice=&snap;m.space=0;m.release=1.0f;m.nitro.on=true;m.nitro.strumMs=100;
+    run(*e,m,{{T::noteOn,0,0,60,.8f}},2);require(e->busy(),"NITRO: nothing plays");run(*e,m,{{T::allNotesOff,0,0,0,1.0f}},10);
+    require(run(*e,m,{},50)<.0005f&&!e->busy(),"NITRO: a strummed note starts after all sound off");
+}
 void snapshot(juce::Component& component,const juce::File& file){require(!file.existsAsFile(),"Snapshot output already exists");juce::FileOutputStream o(file);require(o.openedOk(),"Snapshot stream failed");require(juce::PNGImageFormat().writeImageToStream(component.createComponentSnapshot(component.getLocalBounds(),true,2),o),"Snapshot failed");juce::FileOutputStream one(file.getSiblingFile(file.getFileNameWithoutExtension()+"-1x.png"));require(juce::PNGImageFormat().writeImageToStream(component.createComponentSnapshot(component.getLocalBounds(),true,1),one),"Native1x snapshot failed");}
 void renderViews(const juce::File& voice,const juce::File& folder){
     juce::String error;auto ui=std::make_unique<PhoqerAudioProcessor>();ui->getVoices().loadVoiceFile(voice,error);std::unique_ptr<juce::AudioProcessorEditor> base(ui->createEditor());auto* editor=dynamic_cast<phoqer::ui::PhoqerEditor*>(base.get());require(editor,"Editor type");
@@ -259,6 +271,7 @@ std::vector<uint8_t> unhex(const char* text){std::vector<uint8_t> out;for(size_t
 juce::String keyText(const char* name);
 // A stand-in for lewonn.com's activation server: up to 3 computers a key, tickets stamped with the TEST ticket key.
 struct FakeServer{
+    juce::int64 clientAhead=0;     // how far the computer's date is ahead of the server's, in seconds
     std::map<juce::String,std::set<juce::String>> slots;std::set<juce::String> banned;bool online=true;uint8_t secret[64]{};
     juce::String voiceText;int voicesSent=0,songVoiceCalls=0;     // KYRAX's voice, sent with an unlock when the computer's copy is missing or different
     std::map<juce::String,juce::String> history;  // every KYRAX version, by fingerprint, for songs (POST /voice)
@@ -291,7 +304,7 @@ struct FakeServer{
         auto& used=slots[id];if(!used.count(machine)&&used.size()>=3){r->setProperty("ok",false);r->setProperty("code","full");return reply;}
         used.insert(machine);r->setProperty("ok",true);r->setProperty("used",static_cast<int>(used.size()));r->setProperty("max",3);
         r->setProperty("id",id);r->setProperty("kind",key->kind);r->setProperty("serial",key->serial);r->setProperty("name",key->name);
-        r->setProperty("ticket",ticket(id,machine,juce::Time::currentTimeMillis()/1000+14*86400));
+        r->setProperty("ticket",ticket(id,machine,juce::Time::currentTimeMillis()/1000+14*86400-clientAhead));
         const auto hash=juce::SHA256(voiceText.toRawUTF8(),voiceText.getNumBytesAsUTF8()).toHexString();
         if(body.hasProperty("phoqer")&&voiceText.isNotEmpty()&&body["voice"].toString()!=hash){
             auto* v=new juce::DynamicObject;v->setProperty("data",voiceText);v->setProperty("sha256",hash);v->setProperty("label","KYRAX TEST");r->setProperty("voice",juce::var(v));++voicesSent;}
@@ -411,6 +424,11 @@ void keyChecks(){
         require(licence::enter(keyText("k-gift.txt")).isEmpty(),"Unlocking again was refused");
         require(juce::JSON::parse(record.loadFileAsString())["seen"].toString().getLargeIntValue()<=juce::Time::currentTimeMillis()/1000+5,"A server answer did not reset the time seen");
     }
+    // A computer whose date is weeks ahead: the answer is genuine, so the message is about the date. Two weeks less a day still unlocks.
+    licence::remove();server().clientAhead=20*86400;
+    require(licence::enter(keyText("k-buy.txt")).contains("DATE")&&!licence::status().unlocked,"A wrong date is not named");
+    server().clientAhead=13*86400;require(licence::enter(keyText("k-buy.txt")).isEmpty()&&licence::status().daysLeft==1,"A date 13 days ahead did not unlock");
+    server().clientAhead=0;licence::remove();
     require(licence::enter(keyText("k-buy.txt")).isEmpty(),"Bought key refused");s=licence::status();
     require(s.unlocked&&s.key.kind==phoqer::keys::Kind::bought&&s.key.serial==137&&licence::describe(s)=="LICENSED - KEY #0137","Bought key misread");
     licence::remove();
@@ -544,6 +562,17 @@ int main(int argc,char** argv){try{
         require(back->saveArpLanes()==p->saveArpLanes()&&PhoqerAudioProcessor::canonicalArpLanes({})!=p->saveArpLanes(),"ARP lanes text differs");
         p->loadArpLanes({});require(p->getArpLane(3).velocity==1.0f&&!p->getArpLane(3).rest,"ARP lanes did not reset to full");
     }
+    {   // COPY SETTINGS says that it is KYRAX (never the voice itself), and a pasted line picks KYRAX or a free seal
+        std::unique_ptr<juce::AudioProcessorEditor> from(p->createEditor());
+        const auto line=dynamic_cast<phoqer::ui::PhoqerEditor&>(*from).getView().settingsText();
+        juce::MemoryOutputStream named;require(line.contains(" voice=")&&juce::Base64::convertFromBase64(named,line.fromFirstOccurrenceOf(" voice=",false,false)),"A copied KYRAX sound doesn't say it is KYRAX");
+        require(juce::JSON::parse(named.toUTF8())["hash"].toString()==data.hash&&!named.toUTF8().contains("parameters")&&line.length()<2000,"A copied sound carries the voice itself");
+        auto other=std::make_unique<PhoqerAudioProcessor>();other->getVoices().selectFreeVoice(0);
+        std::unique_ptr<juce::AudioProcessorEditor> to(other->createEditor());auto& view=dynamic_cast<phoqer::ui::PhoqerEditor&>(*to).getView();
+        require(other->getVoices().getVisualVoice()==0&&view.useSettings(line)&&other->getVoices().getVisualVoice()==3,"A pasted KYRAX sound plays another seal");
+        require(view.settingsText()==line,"A pasted KYRAX sound differs from the copied one");
+        require(view.useSettings("PHOQER character=1 boom=0.5")&&other->getVoices().getVisualVoice()==1,"A pasted free sound kept KYRAX");
+    }
     juce::MemoryBlock state;p->getStateInformation(state);
     folder.getChildFile("kyrax-state.bin").replaceWithData(state.getData(),state.getSize());
     auto recalled=std::make_unique<PhoqerAudioProcessor>();recalled->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
@@ -635,7 +664,7 @@ int main(int argc,char** argv){try{
     for(int c=0;c<3;++c)wav(folder.getChildFile(juce::String("free-")+juce::String(c)+".wav"),articulation(nullptr,c,"original"));
     require(articulation(&data.preset,0,"held")==articulation(&data.preset,0,"held",true),"Loaded preset changed a held note");
     arpGridChecks(data.preset);
-    arpLaneChecks(data.preset);
+    arpLaneChecks(data.preset);channelStopChecks(data.preset);
     // Preset-file recall, then a released factory preset must return to its free voice.
     phoqer::ui::PresetLibrary library(*p);juce::XmlElement preset("PHOQERPRESET");preset.setAttribute("name","KYRAX QA");preset.setAttribute("loadedVoiceSelection",p->getVoices().captureVoiceSelection());auto* parameter=preset.createNewChildElement("PARAM");parameter->setAttribute("id","character");parameter->setAttribute("value",1);const auto presetFile=folder.getChildFile("kyrax.phqpreset");preset.writeTo(presetFile);p->getVoices().selectFreeVoice(0);require(library.loadFile(presetFile)&&p->getVoices().getVisualVoice()==3,"Paid preset recall failed");library.load(0);require(p->getVoices().getVisualVoice()==0,"Free preset did not clear loaded selection");
     {   // KYRAX's own presets, once unlocked: all five listed, and one sets KYRAX, YAP, NITRO and GLIDE, unchanged after loading.

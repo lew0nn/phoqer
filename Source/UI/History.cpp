@@ -2,9 +2,8 @@
 
 namespace phoqer::ui
 {
-ParamHistory::ParamHistory(juce::AudioProcessor& processor, std::function<juce::String()> save,
-                           std::function<void(const juce::String&)> restoreFn)
-    : parameters(processor.getParameters()), saveExtra(std::move(save)), restoreExtra(std::move(restoreFn))
+ParamHistory::ParamHistory(juce::AudioProcessor& processor, std::vector<Extra> beside)
+    : parameters(processor.getParameters()), extras(std::move(beside)), touched(static_cast<size_t>(parameters.size()))
 {
     for (auto* p : parameters) p->addListener(this);
 }
@@ -19,72 +18,74 @@ ParamHistory::Snapshot ParamHistory::capture() const
     Snapshot s;
     s.values.reserve(static_cast<size_t>(parameters.size()));
     for (auto* p : parameters) s.values.push_back(p->getValue());
-    if (saveExtra) s.extra = saveExtra();
+    for (const auto& e : extras) s.extras.add(e.save());
     return s;
 }
 
-void ParamHistory::restore(const Snapshot& s)
+void ParamHistory::restore(const Snapshot& from, const Snapshot& to)
 {
     const juce::ScopedValueSetter<bool> quiet(busy, true);
-    for (int i = 0; i < parameters.size() && i < static_cast<int>(s.values.size()); ++i)
+    for (size_t i = 0; i < to.values.size(); ++i)
     {
-        auto* p = parameters[i];
-        const float value = s.values[static_cast<size_t>(i)];
-        if (juce::approximatelyEqual(p->getValue(), value)) continue;
+        if (juce::exactlyEqual(from.values[i], to.values[i])) continue;
+        auto* p = parameters[static_cast<int>(i)];
         p->beginChangeGesture();
-        p->setValueNotifyingHost(value);
+        p->setValueNotifyingHost(to.values[i]);
         p->endChangeGesture();
     }
-    if (restoreExtra) restoreExtra(s.extra);
+    for (int i = 0; i < to.extras.size(); ++i)
+        if (from.extras[i] != to.extras[i]) extras[static_cast<size_t>(i)].restore(to.extras[i]);
 }
 
-void ParamHistory::record(const Snapshot& before)
+void ParamHistory::record(Snapshot before, Snapshot after)
 {
-    if (before == capture()) return;                       // a click that changed nothing
-    undoSteps.push_back(before);
+    if (before == after) return;                           // a click that changed nothing
+    undoSteps.push_back({ std::move(before), std::move(after) });
     if (undoSteps.size() > maxSteps) undoSteps.erase(undoSteps.begin());
     redoSteps.clear();
 }
 
-void ParamHistory::parameterGestureChanged(int, bool starting)
+void ParamHistory::parameterGestureChanged(int index, bool starting)
 {
     if (busy || ! juce::MessageManager::existsAndIsCurrentThread()) return;
     if (starting)
     {
-        if (openGestures++ == 0) beforeGesture = capture();
+        if (openGestures++ == 0) { beforeGesture = capture(); touched.assign(touched.size(), false); }
+        if (juce::isPositiveAndBelow(index, static_cast<int>(touched.size()))) touched[static_cast<size_t>(index)] = true;
     }
     else if (openGestures > 0 && --openGestures == 0)
     {
-        record(beforeGesture);
+        auto after = capture();
+        for (size_t i = 0; i < touched.size(); ++i)
+            if (! touched[i]) after.values[i] = beforeGesture.values[i];     // moved by the DAW during the drag: not part of it
+        record(beforeGesture, std::move(after));
     }
 }
 
 void ParamHistory::performAsOne(const std::function<void()>& change)
 {
     if (busy) { change(); return; }
-    const auto before = capture();
+    auto before = capture();
     {
         const juce::ScopedValueSetter<bool> quiet(busy, true);
         change();
     }
-    record(before);
+    record(std::move(before), capture());
 }
 
 void ParamHistory::undo()
 {
     if (undoSteps.empty()) return;
-    auto now = capture();
-    restore(undoSteps.back());
+    redoSteps.push_back(std::move(undoSteps.back()));
     undoSteps.pop_back();
-    redoSteps.push_back(std::move(now));
+    restore(redoSteps.back().after, redoSteps.back().before);
 }
 
 void ParamHistory::redo()
 {
     if (redoSteps.empty()) return;
-    auto now = capture();
-    restore(redoSteps.back());
+    undoSteps.push_back(std::move(redoSteps.back()));
     redoSteps.pop_back();
-    undoSteps.push_back(std::move(now));
+    restore(undoSteps.back().before, undoSteps.back().after);
 }
 }

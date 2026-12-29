@@ -57,6 +57,16 @@ PhoqerAudioProcessor::PhoqerAudioProcessor()
     arpGate = requireParameter(parameters, "arpGate");
     arpSwing = requireParameter(parameters, "arpSwing");
     arpOctaves = requireParameter(parameters, "arpOctaves");
+    attack = requireParameter(parameters, "attack");
+    release = requireParameter(parameters, "release");
+    honkSpeed = requireParameter(parameters, "honkSpeed");
+    barkSpeed = requireParameter(parameters, "barkSpeed");
+    room = requireParameter(parameters, "room");
+    roomLength = requireParameter(parameters, "roomLength");
+    roomTone = requireParameter(parameters, "roomTone");
+    roomWidth = requireParameter(parameters, "roomWidth");
+    roomDuck = requireParameter(parameters, "roomDuck");
+    engine.setRooms(&rooms);
 }
 
 std::atomic<float>* PhoqerAudioProcessor::requireParameter(
@@ -112,7 +122,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhoqerAudioProcessor::create
         juce::AudioParameterFloatAttributes().withLabel("st")));
     // The padlock beside it: WAIL rises to the bend and stays there.
     layout.add(std::make_unique<juce::AudioParameterBool>(ParameterId { "wailHold", 1 }, "WAIL HOLD", false));
-    // EDIT > BEND RANGE and EDIT > MOD WHEEL: how far the pitch wheel reaches, and which knob the mod wheel pushes.
+    // TOOLS > BEND RANGE and TOOLS > MOD WHEEL: how far the pitch wheel reaches, and which knob the mod wheel pushes.
     // Saved with the song; presets leave them alone.
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         ParameterId { "bendRange", 1 }, "BEND RANGE", juce::StringArray { "2 ST", "7 ST", "12 ST", "24 ST" }, 0,
@@ -179,11 +189,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhoqerAudioProcessor::create
     layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "arpSwing", 1 }, "KYRAX ARP SWING", makeRange(0.0f, 1.0f, 0.01f), 0.0f, fixed()));
     layout.add(std::make_unique<juce::AudioParameterInt>(ParameterId { "arpOctaves", 1 }, "KYRAX ARP OCTAVES", 1, 3, 1,
         juce::AudioParameterIntAttributes().withAutomatable(false).withLabel("oct")));
+    // ATTACK: 0 is the seal's own, so songs and presets made before it sound the same.
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "attack", 1 }, "ATTACK", makeRange(0.0f, 1.0f, 0.001f), 0.0f));
+    // SPACE's room and what can be set in it. The defaults are the reverb PHOQER always had, so older songs sound the same.
+    layout.add(std::make_unique<juce::AudioParameterChoice>(ParameterId { "room", 1 }, "REVERB ROOM",
+        juce::StringArray { RoomReverb::name(0), RoomReverb::name(1), RoomReverb::name(2), RoomReverb::name(3) }, 0));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "roomLength", 1 }, "REVERB LENGTH", makeRange(0.0f, 1.0f, 0.01f), 0.5f));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "roomTone", 1 }, "REVERB TONE", makeRange(-1.0f, 1.0f, 0.01f), 0.0f));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "roomWidth", 1 }, "REVERB WIDTH", makeRange(0.0f, 2.0f, 0.01f), 1.0f));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "roomDuck", 1 }, "REVERB DUCK", makeRange(0.0f, 1.0f, 0.01f), 0.0f));
+    // RELEASE: 0 is the seal's own. HONK and BARK SPEED start where the moods always were. Songs and presets made before them sound the same.
+    layout.add(std::make_unique<juce::AudioParameterFloat>(ParameterId { "release", 1 }, "RELEASE", makeRange(0.0f, 1.0f, 0.001f), 0.0f));
+    const juce::StringArray speeds { "1/4", "1/8", "1/8T", "1/16" };
+    layout.add(std::make_unique<juce::AudioParameterChoice>(ParameterId { "honkSpeed", 1 }, "HONK SPEED", speeds, 1));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(ParameterId { "barkSpeed", 1 }, "BARK SPEED", speeds, 0));
     return layout;
 }
 
 void PhoqerAudioProcessor::prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock)
 {
+    rooms.want(juce::roundToInt(room->load()), roomLength->load());     // ready before the first block
+    loadMeasurer.reset(sampleRate, maximumExpectedSamplesPerBlock);
     engine.prepare(sampleRate, maximumExpectedSamplesPerBlock,
                    std::max(1, getTotalNumOutputChannels()));
     setLatencySamples(engine.getLatencySamples());     // the safety limiter looks 2 ms ahead
@@ -258,6 +284,7 @@ void PhoqerAudioProcessor::translateMidi(const juce::MidiBuffer& midiMessages) n
         else if (message.isAllNotesOff() || message.isAllSoundOff())
         {
             event.type = phoqer::MidiEventType::allNotesOff;
+            event.value = message.isAllSoundOff() ? 1.0f : 0.0f;     // CC 120 is at once, CC 123 is letting the keys go
         }
         else
         {
@@ -272,6 +299,8 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                         juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
+    const juce::AudioProcessLoadMeasurer::ScopedTimer timer(loadMeasurer, buffer.getNumSamples());
+    bypassed = false;
     keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
     translateMidi(midiMessages);
     if (panicRequested.exchange(false, std::memory_order_relaxed))
@@ -283,6 +312,7 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             off.type = phoqer::MidiEventType::allNotesOff;
             off.channel = channel;
             off.sampleOffset = 0;
+            off.value = 1.0f;     // at once
             midiEvents[static_cast<size_t>(midiEventCount++)] = off;
         }
     }
@@ -307,6 +337,17 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     macros.space = space->load(std::memory_order_relaxed);
     macros.tide = tide->load(std::memory_order_relaxed);
     macros.detune = detune->load(std::memory_order_relaxed);
+    macros.attack = attack->load(std::memory_order_relaxed);
+    macros.release = release->load(std::memory_order_relaxed);
+    macros.honkSpeed = static_cast<int>(std::lround(honkSpeed->load(std::memory_order_relaxed)));
+    macros.barkSpeed = static_cast<int>(std::lround(barkSpeed->load(std::memory_order_relaxed)));
+    macros.room = static_cast<int>(std::lround(room->load(std::memory_order_relaxed)));
+    macros.roomLength = roomLength->load(std::memory_order_relaxed);
+    macros.roomTone = roomTone->load(std::memory_order_relaxed);
+    if (std::abs(macros.roomTone) < 1.0e-6f) macros.roomTone = 0.0f;     // Apple Silicon rounds a loaded 0 to -0.00000002, and CAVE as older songs know it needs a plain 0
+    macros.roomWidth = roomWidth->load(std::memory_order_relaxed);
+    macros.roomDuck = roomDuck->load(std::memory_order_relaxed);
+    if (isNonRealtime()) rooms.keepUp(macros.room, macros.roomLength);
     macros.character = static_cast<phoqer::SealCharacter>(
         std::clamp(static_cast<int>(std::lround(character->load(std::memory_order_relaxed))), 0, 2));
     macros.behaviorMode = static_cast<phoqer::BehaviourMode>(
@@ -340,6 +381,7 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     if (wrapperType == wrapperType_Standalone || wrapperType == wrapperType_Undefined)
         macros.tempoBpm = standaloneTempo->load(std::memory_order_relaxed);
     macros.songPlaying = false;
+    juce::Optional<int64_t> songSample;
     if (auto* head = getPlayHead())                       // hosted tempo takes priority over the standalone BPM field
         if (const auto position = head->getPosition())
         {
@@ -350,7 +392,19 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 macros.songPlaying = true;                // ARP and YAP follow the song's beat grid
                 macros.songBeats = *beats;
             }
+            if (position->getIsPlaying()) songSample = position->getTimeInSamples();
         }
+
+    // Some DAWs switch a device off by no longer calling it, and a key let go meanwhile never arrives: after such a pause the
+    // held notes end. A slow export pauses too, but its song goes on where it stopped, so nothing is cut there.
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const bool paused = now - lastBlockAt > 300.0 + 1000.0 * buffer.getNumSamples() / getSampleRate();
+    const bool songGoesOn = songSample && nextSongSample
+        && std::abs(static_cast<double>(*songSample - *nextSongSample)) < 0.1 * getSampleRate();
+    if (paused && ! songGoesOn && ! isNonRealtime() && engine.busy())
+        engine.endAllNotes();
+    lastBlockAt = now;
+    nextSongSample = songSample ? juce::makeOptional(*songSample + buffer.getNumSamples()) : juce::Optional<int64_t>();
 
     phoqer::AudioBuffer outputBuffer(const_cast<float**>(buffer.getArrayOfWritePointers()),
                                      buffer.getNumChannels(),
@@ -376,6 +430,20 @@ void PhoqerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     metronome.process(outputBuffer, standalone && (countingIn || metronomeEnabled->load(std::memory_order_relaxed) >= 0.5f),
                       standaloneTempo->load(std::memory_order_relaxed), settings);
     metronomeBeats.store(static_cast<float>(metronome.getBeats()), std::memory_order_relaxed);
+}
+
+// Bypassed in the DAW: a key let go now never reaches the engine, so every note ends here instead of ringing on afterwards.
+void PhoqerAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+{
+    if (! bypassed)
+    {
+        bypassed = true;
+        engine.endAllNotes();
+        singing.store(false, std::memory_order_relaxed);
+        playingArpLane.store(-1, std::memory_order_relaxed);
+    }
+    keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);     // the drawn keys keep following yours
+    buffer.clear();
 }
 
 namespace
@@ -474,7 +542,8 @@ void PhoqerAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             for (const auto* id : { "standaloneTempo", "glide", "wailBend", "wailHold", "bendRange", "modTarget", "mono", "metronomeEnabled", "metronomeVolume", "metronomeBeats", "metronomeAccent",
                                   "metronomeSound", "countIn", "yap", "nitro", "nitroNote1", "nitroNote2", "nitroNote3", "nitroLevel1",
                                   "nitroLevel2", "nitroLevel3", "nitroWidth", "nitroStrum", "nitroDetune",
-                                  "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves" })
+                                  "arp", "arpRate", "arpPattern", "arpHold", "arpGate", "arpSwing", "arpOctaves", "attack",
+                                  "room", "roomLength", "roomTone", "roomWidth", "roomDuck", "release", "honkSpeed", "barkSpeed" })
                 if (! restored.getChildWithProperty("id", id).isValid())
                 {
                     auto* p = parameters.getParameter(id);
@@ -484,6 +553,7 @@ void PhoqerAudioProcessor::setStateInformation(const void* data, int sizeInBytes
                     restored.addChild(child, -1, nullptr);
                 }
             parameters.replaceState(restored);
+            rooms.want(juce::roundToInt(room->load()), roomLength->load());     // made by the time the song is played
             loadArpLanes(restored.getProperty("arpLanes").toString());     // older songs have none: all full
             // The standalone reopens at no more than 0 dB OUTPUT, so a loud last session can't blast on start.
             // Lower settings are kept; a DAW session restores exactly what it saved.

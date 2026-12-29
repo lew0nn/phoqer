@@ -64,7 +64,7 @@ void PhoqerView::setupUpdates()
         checkForUpdates(false);
     // An update that was meant to go in but didn't (Windows' prompt declined, or blocked): say so once.
     const auto pending = UiSettings::get().pendingUpdate();
-    if (pending.isNotEmpty() && ! installScheduled)
+    if (pending.isNotEmpty() && ! installScheduled && ! updates::isRunning(UiSettings::get().pendingUpdateBy()))     // not while a DAW it waits for is still open
     {
         UiSettings::get().setPendingUpdate({});
         if (updates::newer(pending, updates::currentVersion()))
@@ -216,12 +216,12 @@ void PhoqerView::updatePressed(bool right)
                 showUpdate(UpdateStage::cantInstall);
                 return;
             }
-            UiSettings::get().setPendingUpdate(updateInfo.phoqer.version);
+            UiSettings::get().setPendingUpdate(updateInfo.phoqer.version, updates::processId());
             {
                 installScheduled = ! isStandalone();
                 showUpdate(UpdateStage::none);
                 repaint();
-                if (isStandalone()) juce::JUCEApplicationBase::quit();     // closes; the installer runs, then PHOQER opens again
+                if (isStandalone()) juce::JUCEApplicationBase::getInstance()->systemRequestedQuit();     // the X's way out, which saves the sound; the installer runs, then PHOQER opens again
             }
             return;
         }
@@ -343,7 +343,10 @@ void PhoqerView::paintUpdate(juce::Graphics& g)
             break;
         case UpdateStage::offline:
             head("COULDN'T CHECK FOR UPDATES");
-            if (checkProblem == updates::Found::Problem::missing) lines({ "LEWONN.COM ANSWERED, BUT THE", "UPDATE FILE WASN'T THERE.", "TRY AGAIN LATER." }, 58.0f);
+            // Another update address is set on this computer: naming LEWONN.COM would send the player the wrong way.
+            if (juce::SystemStats::getEnvironmentVariable("PHOQER_UPDATE_URL", {}).isNotEmpty())
+                lines({ "THE UPDATE ADDRESS SET ON THIS", "COMPUTER DOESN'T WORK. REMOVE", "PHOQER_UPDATE_URL TO FIX IT." }, 58.0f);
+            else if (checkProblem == updates::Found::Problem::missing) lines({ "LEWONN.COM ANSWERED, BUT THE", "UPDATE FILE WASN'T THERE.", "TRY AGAIN LATER." }, 58.0f);
             else if (checkProblem == updates::Found::Problem::unreadable) lines({ "THE UPDATE FILE COULDN'T BE READ.", "TRY AGAIN LATER." }, 58.0f);
             else lines({ "LEWONN.COM DIDN'T ANSWER.", "ARE YOU ONLINE?" }, 58.0f);
             break;

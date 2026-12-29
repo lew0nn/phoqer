@@ -8,6 +8,7 @@
 #include "Nitro98.h"
 #include "Portrait.h"
 #include "Presets.h"
+#include "RoomView98.h"
 #include "Style.h"
 #include "Views.h"
 #include "VoiceControls.h"
@@ -57,7 +58,12 @@ public:
     void forceManicForTest(double nowSeconds) { manicUntil = nowSeconds + 0.5; }
     void feedFish();
     void showVoiceBrowser();
+    void showGuide();
+    // COPY SETTINGS' line, and a pasted one: false when it isn't one.
+    juce::String settingsText() const;
+    bool useSettings(const juce::String&);
     void revealFishForTest() { fishOut = true; logoSlide = fishSlide(); fish.setVisible(true); repaint(); }
+    bool fishShowsForTest() const { return fish.isVisible() || logoSlide > 0.0f; }
 
     // VIEW menu actions, carried out by the editor that scales this view.
     std::function<float()> currentZoom;
@@ -105,12 +111,14 @@ private:
     void layoutArp();
     void openArp();
     void refreshArp();     // RATE and HOLD buttons and the step preview follow their settings
+    float attackTime(double knob) const;     // seconds a note takes to start, for this seal, BARK and ATTACK
+    float releaseTime(double knob) const;    // seconds it fades after the key is let go, for this seal and RELEASE
     juce::Rectangle<float> transportArea() const;     // [switch | BPM]  [REC | 00:00] above the small knobs (standalone)
 
     // Menus and the actions behind them.
     void showMenu(int index);
     void showPopup(juce::PopupMenu&, juce::Rectangle<float> target, int menuIndex);
-    void showWailBend();
+    void showMoodPanel(MoodPanel98&, int mood);
     juce::PopupMenu buildMenu(int index);
     void addPresetItems(juce::PopupMenu&);
     void resetKnobs();
@@ -120,7 +128,6 @@ private:
     void toggleKeys();
     void showAbout();
     void showShortcuts();
-    void showGuide();
     void showLicences();
     void panic();
     bool monoOn() const;
@@ -144,6 +151,7 @@ private:
     Win98LookAndFeel& lookAndFeel;
     PortraitRenderer portrait;
     SealView seal;
+    RoomView98 roomView;     // the dark line on the seal's picture; opened, the room in its place
     ScopeView scope;
     MeterView meter;
     MenuBar98 menuBar;
@@ -156,6 +164,7 @@ private:
     NumberField98 bpmField;
     FloatingWindow98 metroWindow { "METRO.EXE" };
     WailBendPanel98 wailBendPanel;
+    SpeedPanel98 honkSpeedPanel, barkSpeedPanel;
     // YAP + NITRO (KYRAX only): a group box under the small knobs. Right-click NITRO for NITRO.EXE: the
     // notes on a keyboard, a level for each, WIDTH, STRUM, DETUNE and a STACK quick pick.
     IconToggle98 yapButton { IconToggle98::Icon::lips }, nitroButton { IconToggle98::Icon::bolt };
@@ -187,6 +196,7 @@ private:
     juce::ComboBox arpPatternBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> arpPatternAttachment;
     ActionButton98 arpOk { "OK" };
+    float shownAttack = 0.0f, shownRelease = 0.0f;
     FloatingWindow98 updateWindow { "UPDATE.EXE" };
     ActionButton98 updateLeft { "LATER" }, updateRight { "UPDATE" };
     UpdateStage updateStage = UpdateStage::none;
@@ -256,6 +266,9 @@ private:
     FaceTelemetry face {};
     float grin = 0.0f;
     float shownMouth = 0.0f;      // the mouth as the portrait last drew it
+    juce::StringArray sealFields() const, scopeFields() const;     // what the bars under the portrait and the scope say
+    juce::StringArray shownSealFields, shownScopeFields;
+    bool roomWasOpen = false;
     bool fishOut = false;
     double fishBackAt = 0.0;     // eaten: the next fish comes out from behind the wordmark then
     std::array<double, 5> lastFed {};     // when the last five fish were eaten; five in 30 s is too many

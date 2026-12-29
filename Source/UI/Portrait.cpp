@@ -18,6 +18,8 @@ float smoothstep(float a, float b, float x) noexcept
     return t * t * (3.0f - 2.0f * t);
 }
 
+}
+
 juce::Image loadImage(const char* originalFilename)
 {
     for (int i = 0; i < PhoqerUIAssets::namedResourceListSize; ++i)
@@ -32,7 +34,6 @@ juce::Image loadImage(const char* originalFilename)
     }
     jassertfalse;
     return {};
-}
 }
 
 PortraitRenderer::Rgb PortraitRenderer::Painting::sample(float x, float y) const noexcept

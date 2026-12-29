@@ -307,7 +307,9 @@ juce::String enter(const juce::String& text, int* used)
                                  : "THE ACTIVATION SERVER SAID NO.";
     }
     const auto ticket = reply["ticket"].toString();
-    if (ticketExpiry(ticket, reply["id"].toString(), machine()) <= now()) return "THE ACTIVATION SERVER'S ANSWER WAS NOT GENUINE.";
+    const auto expiry = ticketExpiry(ticket, reply["id"].toString(), machine());
+    if (expiry == 0) return "THE ACTIVATION SERVER'S ANSWER WAS NOT GENUINE.";
+    if (expiry <= now()) return "THIS COMPUTER'S DATE IS WRONG. SET IT RIGHT AND TRY AGAIN.";     // genuine, but its 14 days are over already
     if (! writeRecord(text.trim(), ticket, machine(), reply)) return "COULD NOT SAVE THE UNLOCK.";
     if (reply["voice"].isObject()) storeVoice(reply["voice"]);
     if (used != nullptr) *used = static_cast<int>(reply["used"]);

@@ -16,12 +16,12 @@ const juce::Colour lite2 { 0xffdfdfdf };
 
 // A value too wide for its box ("250 MS" in a small one) keeps the number at full size and sets
 // the unit at the pixel font's half size, on the same baseline, instead of being cut off.
-void drawValue(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> box, juce::Colour ink, float size = 16.0f)
+void drawValue(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> box, juce::Colour ink, float size = 16.0f, float margin = 4.0f)
 {
     box = box.withTrimmedTop(3.0f);     // the white of the box, under its dark top edge
     const auto big = pixelFont(size, true);
     const int split = text.lastIndexOfChar(' ');
-    if (split <= 0 || juce::GlyphArrangement::getStringWidth(big, text) <= box.getWidth() - 4.0f)
+    if (split <= 0 || juce::GlyphArrangement::getStringWidth(big, text) <= box.getWidth() - margin)
         return drawText(g, text, box, big, ink, juce::Justification::centred);
 
     const auto small = pixelFont(size * 0.5f, true);
@@ -108,6 +108,19 @@ void PixelKnob::mouseDrag(const juce::MouseEvent& e)
     juce::Slider::mouseDrag(e.withNewPosition(dragMouse));
 }
 
+// With a rest position, value 0 is drawn and dragged from there. Back on that spot (within half a pixel of travel, so a
+// plain click changes nothing) it is 0 again; everywhere else the value is the position, never 0.
+double PixelKnob::valueToProportionOfLength(double value)
+{
+    return spec.restPosition && value < 0.0005 ? spec.restPosition() : juce::Slider::valueToProportionOfLength(value);
+}
+
+double PixelKnob::proportionOfLengthToValue(double proportion)
+{
+    if (! spec.restPosition) return juce::Slider::proportionOfLengthToValue(proportion);
+    return std::abs(proportion - spec.restPosition()) < 0.5 / 220.0 ? 0.0 : juce::jmax(0.001, juce::Slider::proportionOfLengthToValue(proportion));
+}
+
 void PixelKnob::setCharacter(int c)
 {
     if (c == character) return;
@@ -140,7 +153,7 @@ void PixelKnob::paint(juce::Graphics& g)
         const float boxW = spec.big ? 68.0f : juce::jmin(58.0f, w - 4.0f);     // small boxes keep a gap between them
         const juce::Rectangle<float> box { std::round((w - boxW) * 0.5f), spec.boxY, boxW, spec.boxH };
         sunken(g, box);
-        drawValue(g, valueText, box, valueInk, spec.valueSize);
+        drawValue(g, valueText, box, valueInk, spec.valueSize, spec.big ? 10.0f : 4.0f);     // ATTACK's "620 MS" keeps clear of the frame
     }
     else
     {

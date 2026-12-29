@@ -23,6 +23,8 @@ int main()
               << " sustain=" << result.sustainHolds
               << " pedal=" << result.pedalHolds
               << " treat=" << result.treatSings
-              << " belch=" << result.belchSings << std::endl;
+              << " belch=" << result.belchSings
+              << " attack=" << result.attackMoves
+              << " detune=" << result.detuneSmooth << std::endl;
     return result.passed() ? 0 : 1;
 }

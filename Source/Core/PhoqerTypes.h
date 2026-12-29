@@ -72,12 +72,15 @@ struct MacroState
     float space = 0.2f;
     float tide = 0.25f;
     float detune = 0.0f;
+    float attack = 0.0f;         // 0 the seal's own attack, above it 2 ms to 2 s
+    float release = 0.0f;        // 0 the seal's own fade after the key, above it 30 ms to 2.5 s
     SealCharacter character = defaultSealCharacter;
     BehaviourMode behaviorMode = BehaviourMode::call;
     float tempoBpm = 120.0f;     // the host's tempo; HONK, BARK and WAIL keep time with it
     bool songPlaying = false;    // the host is playing: ARP and YAP lock to the song's beat grid
     double songBeats = 0.0;      // where this block starts in the song, in quarter notes (while songPlaying)
     float glideMs = 0.0f;        // a note played over a held one slides in from its pitch
+    int honkSpeed = 1, barkSpeed = 0;     // how often HONK and BARK hit: 0 on 1/4 notes, 1 on 1/8, 2 on 1/8 triplets, 3 on 1/16
     float wailBend = 2.4f;       // how far WAIL sweeps up and down, in semitones
     bool wailHold = false;       // WAIL rises to the bend and stays there instead of swinging
     float bendRange = 2.0f;      // how far the pitch wheel bends each way, in semitones
@@ -87,6 +90,11 @@ struct MacroState
     bool yap = false;            // KYRAX only: VOWEL steps through a talking pattern in 8ths at the tempo
     NitroSettings nitro;         // KYRAX only
     ArpSettings arp;             // KYRAX only
+    int room = 0;                // SPACE's room: 0 CAVE (the reverb PHOQER always had), 1 UNDER ICE, 2 POOL, 3 STADIUM
+    float roomLength = 0.5f;     // 0..1, a half is the room's own length, the ends half and double that
+    float roomTone = 0.0f;       // -1 dark .. 1 bright
+    float roomWidth = 1.0f;      // 0 mono .. 2
+    float roomDuck = 0.0f;       // how far the room steps back while the seal sings
 };
 
 struct VocalState

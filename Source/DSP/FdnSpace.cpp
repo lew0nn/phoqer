@@ -81,14 +81,15 @@ void FdnSpace::reset() noexcept
     lowState.fill(0.0f);
 }
 
-void FdnSpace::process(AudioBuffer& buffer, float spaceAmount) noexcept
+void FdnSpace::process(AudioBuffer& buffer, float spaceAmount, float lengthScale, bool roomOnly) noexcept
 {
     const auto amount = clamp(0.0f, 1.0f, spaceAmount);
     wet.setTargetValue(amount * 0.55f);
-    if (amount != lastAmount)       // decay times and colour follow SPACE
+    if (amount != lastAmount || lengthScale != lastLength)       // decay times and colour follow SPACE
     {
         lastAmount = amount;
-        const double lowSeconds = 0.9 + 3.1 * amount;                 // a short room to a cave
+        lastLength = lengthScale;
+        const double lowSeconds = seconds(amount) * lengthScale;
         const double highSeconds = lowSeconds * (0.6 - 0.3 * amount); // the highs die sooner, more so as it grows
         for (size_t i = 0; i < lines.size(); ++i)
         {
@@ -164,7 +165,7 @@ void FdnSpace::process(AudioBuffer& buffer, float spaceAmount) noexcept
             lines[i].push(back[i] + 0.35f * (i % 2 == 0 ? feedL : feedR));
 
         const auto mix = wet.getNextValue();
-        const auto dryGain = 1.0f - 0.30f * mix;
+        const auto dryGain = roomOnly ? 0.0f : 1.0f - 0.30f * mix;
         const auto wetGain = wetScale * wetTrim * mix;
         const auto tailL = 0.5f * (taps[0] - taps[2] + taps[4] - taps[6]);
         const auto tailR = 0.5f * (taps[1] - taps[3] + taps[5] - taps[7]);

@@ -16,18 +16,19 @@ namespace phoqer::ui
 namespace
 {
 constexpr float dialogWidth = 360.0f, dialogTitle = 20.0f, lineHeight = 16.0f, fieldHeight = 22.0f, buttonW = 76.0f, buttonH = 24.0f;
-constexpr float headingHeight = 26.0f, rowHeight = 21.0f, gapHeight = 8.0f;
+constexpr float headingHeight = 26.0f, roomyRow = 21.0f, tightRow = 19.0f, gapHeight = 8.0f;
+constexpr float frameHeight = 4.0f + dialogTitle + 16.0f + 18.0f + buttonH + 14.0f;     // everything but the lines
 
-float heightOf(const juce::String& line) noexcept
+float heightOf(const juce::String& line, float row) noexcept
 {
     if (line.isEmpty()) return gapHeight;
     if (line.startsWith("#")) return headingHeight;
-    if (line.containsChar('|')) return rowHeight;
+    if (line.containsChar('|')) return row;
     return lineHeight;
 }
 
 // "[CTRL]+[Z]": each bracketed key a small raised Win98 keycap, anything between them plain text.
-void drawKeys(juce::Graphics& g, const juce::String& keys, float x, float y)
+void drawKeys(juce::Graphics& g, const juce::String& keys, float x, float y, float row)
 {
     const auto capFont = pixelFont(10.0f, true), joinFont = pixelFont(12.0f);
     for (int i = 0; i < keys.length();)
@@ -38,7 +39,7 @@ void drawKeys(juce::Graphics& g, const juce::String& keys, float x, float y)
             if (end < 0) break;
             const auto label = keys.substring(i + 1, end);
             const float w = std::max(18.0f, juce::GlyphArrangement::getStringWidth(capFont, label) + 12.0f);
-            const juce::Rectangle<float> cap { x, y + 1.0f, w, rowHeight - 4.0f };
+            const juce::Rectangle<float> cap { x, y + 1.0f, w, row - 4.0f };
             g.setColour(win98::face);
             g.fillRect(cap);
             bevel(g, cap, true);
@@ -52,7 +53,7 @@ void drawKeys(juce::Graphics& g, const juce::String& keys, float x, float y)
             if (join != " ")
             {
                 const float w = juce::GlyphArrangement::getStringWidth(joinFont, join) + 4.0f;
-                drawText(g, join, { x, y, w, rowHeight - 2.0f }, joinFont, juce::Colours::black, juce::Justification::centred);
+                drawText(g, join, { x, y, w, row - 2.0f }, joinFont, juce::Colours::black, juce::Justification::centred);
                 x += w + 2.0f;
             }
             else
@@ -63,10 +64,19 @@ void drawKeys(juce::Graphics& g, const juce::String& keys, float x, float y)
 }
 }
 
+// The rows close up a little when the box would be taller than the window: the guide with KEYS.EXE hidden.
+float Dialog98::rowHeight() const
+{
+    float h = frameHeight;
+    for (const auto& line : spec.lines) h += heightOf(line, roomyRow);
+    return h > static_cast<float>(getHeight()) - 8.0f ? tightRow : roomyRow;
+}
+
 float Dialog98::linesHeight() const
 {
+    const float row = rowHeight();
     float h = 0.0f;
-    for (const auto& line : spec.lines) h += heightOf(line);
+    for (const auto& line : spec.lines) h += heightOf(line, row);
     return h;
 }
 
@@ -137,8 +147,7 @@ juce::Rectangle<float> Dialog98::boxBounds() const
     const bool hasField = spec.fieldLabel.isNotEmpty();
     const float body = std::max(spec.icon.isValid() ? static_cast<float>(spec.icon.getHeight()) * 2.0f : 0.0f,
                                 linesHeight() + (hasField ? fieldHeight + 10.0f : 0.0f));
-    const float h = 4.0f + dialogTitle + 16.0f + body + 18.0f + buttonH + 14.0f;
-    return juce::Rectangle<float>(std::max(dialogWidth, spec.width), h).withCentre(getLocalBounds().toFloat().getCentre() + offset).toNearestInt().toFloat();
+    return juce::Rectangle<float>(std::max(dialogWidth, spec.width), frameHeight + body).withCentre(getLocalBounds().toFloat().getCentre() + offset).toNearestInt().toFloat();
 }
 
 void Dialog98::resized()
@@ -184,7 +193,7 @@ void Dialog98::paint(juce::Graphics& g)
         x += iw + 16.0f;
     }
     const auto ink = paletteFor(spec.character).accent.darker(0.35f);
-    const float right = box.getRight() - 16.0f;
+    const float right = box.getRight() - 16.0f, row = rowHeight();
     for (int i = 0; i < spec.lines.size(); ++i)
     {
         const auto& line = spec.lines[i];
@@ -202,7 +211,7 @@ void Dialog98::paint(juce::Graphics& g)
         {
             const auto left = line.upToFirstOccurrenceOf("|", false, false), text = line.fromFirstOccurrenceOf("|", false, false);
             if (left.startsWith("["))
-                drawKeys(g, left, x, y);
+                drawKeys(g, left, x, y, row);
             else
                 drawText(g, left, { x, y + 2.0f, spec.labelWidth - 6.0f, lineHeight }, pixelFont(12.0f, true), ink);
             drawText(g, text, { x + spec.labelWidth, y + 2.0f, right - x - spec.labelWidth, lineHeight }, pixelFont(12.0f), juce::Colours::black);
@@ -213,7 +222,7 @@ void Dialog98::paint(juce::Graphics& g)
             drawText(g, quiet ? line.substring(1) : line, { x, y, right - x, lineHeight }, pixelFont(12.0f, i == 0 && ! quiet && spec.icon.isValid()),
                      quiet ? win98::shadow : juce::Colours::black);
         }
-        y += heightOf(line);
+        y += heightOf(line, row);
     }
     if (spec.fieldLabel.isNotEmpty())
     {

@@ -19,6 +19,7 @@ public:
     juce::File stop();                                   // the finished temporary file
     bool isRecording() const noexcept { return active.load() != nullptr; }
     double seconds() const noexcept;
+    double missingSeconds() const noexcept { return static_cast<double>(samplesMissing.load()) / rate; }     // the disk couldn't keep up
     double sampleRate() const noexcept { return rate; }
     juce::int64 countInRemaining() const noexcept { return isRecording() ? countIn.load() : 0; }
 
@@ -32,7 +33,7 @@ private:
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
     juce::CriticalSection writerLock;
     std::atomic<juce::AudioFormatWriter::ThreadedWriter*> active { nullptr };
-    std::atomic<juce::int64> samplesWritten { 0 };
+    std::atomic<juce::int64> samplesWritten { 0 }, samplesMissing { 0 };
     std::atomic<juce::int64> countIn { 0 };
     double rate = 48000.0;
     juce::File temp;

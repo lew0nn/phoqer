@@ -478,6 +478,7 @@ void Readout98::mouseDrag(const juce::MouseEvent& e)
     if (! onDrag) { juce::Button::mouseDrag(e); return; }
     const int steps = juce::roundToInt(-e.getDistanceFromDragStartY() / 3.0f);
     if (steps == dragSent) return;
+    if (! dragged && onDragging) onDragging(true);
     dragged = true;
     onDrag(steps - dragSent);
     dragSent = steps;
@@ -486,6 +487,7 @@ void Readout98::mouseDrag(const juce::MouseEvent& e)
 void Readout98::mouseUp(const juce::MouseEvent& e)
 {
     if (! dragged) { juce::Button::mouseUp(e); return; }
+    if (onDragging) onDragging(false);
     setState(juce::Button::buttonNormal);     // a drag, not a click: METRO.EXE stays as it was
 }
 

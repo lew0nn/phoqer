@@ -47,6 +47,7 @@
                 <File Id="AppLic5" Source="$(var.DistDir)\Standalone\PHOQER-Licenses\OFL-Silkscreen.txt" Name="OFL-Silkscreen.txt" />
                 <File Id="AppLic6" Source="$(var.DistDir)\Standalone\PHOQER-Licenses\Roboto-NOTICE.txt" Name="Roboto-NOTICE.txt" />
                 <File Id="AppLic7" Source="$(var.DistDir)\Standalone\PHOQER-Licenses\THIRD_PARTY_NOTICES.md" Name="THIRD_PARTY_NOTICES.md" />
+                <File Id="AppLic8" Source="$(var.DistDir)\Standalone\PHOQER-Licenses\Freedoom.txt" Name="Freedoom.txt" />
               </Component>
             </Directory>
           </Directory>
@@ -71,6 +72,7 @@
                     <File Id="VstLic5" Source="$(var.DistDir)\PHOQER.vst3\Contents\Resources\PHOQER-Licenses\OFL-Silkscreen.txt" Name="OFL-Silkscreen.txt" />
                     <File Id="VstLic6" Source="$(var.DistDir)\PHOQER.vst3\Contents\Resources\PHOQER-Licenses\Roboto-NOTICE.txt" Name="Roboto-NOTICE.txt" />
                     <File Id="VstLic7" Source="$(var.DistDir)\PHOQER.vst3\Contents\Resources\PHOQER-Licenses\THIRD_PARTY_NOTICES.md" Name="THIRD_PARTY_NOTICES.md" />
+                    <File Id="VstLic8" Source="$(var.DistDir)\PHOQER.vst3\Contents\Resources\PHOQER-Licenses\Freedoom.txt" Name="Freedoom.txt" />
                   </Component>
                 </Directory>
               </Directory>

@@ -21,7 +21,7 @@ if (-not $version) { throw 'Could not read the version from CMakeLists.txt.' }
 # JUCE's binary-data step breaks on build paths with parentheses, so build outside the project when needed.
 # Named after the project folder, so two checkouts never share one build tree.
 $buildRoot = if ($projectRoot -match '[()]') { Join-Path $env:LOCALAPPDATA ((Split-Path -Leaf $projectRoot) + '-build') } else { Join-Path $projectRoot 'build' }
-& $cmake -S $projectRoot -B $buildRoot -G 'Visual Studio 17 2022' -A x64
+& $cmake -S $projectRoot -B $buildRoot -G 'Visual Studio 17 2022' -A x64 "-DPHOQER_VERSION=$version"     # an existing build folder keeps its old number otherwise
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & $cmake --build $buildRoot --config Release --target PHOQER_Standalone PHOQER_VST3 --parallel
 if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }

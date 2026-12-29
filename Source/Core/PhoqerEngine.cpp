@@ -21,6 +21,7 @@ void PhoqerEngine::prepare(double newSampleRate, int maximumBlockSize, int)
 
     chorusStage.prepare(sampleRate);
     spaceStage.prepare(sampleRate, maximumBlockSize);
+    if (rooms != nullptr) rooms->prepare(sampleRate, maximumBlockSize);
     outputStage.prepare(sampleRate);
     fishSong.prepare(sampleRate);
     telemetry.setSampleRate(sampleRate);
@@ -47,10 +48,18 @@ void PhoqerEngine::reset()
     heldKeyCount = 0;
     chorusStage.reset();
     spaceStage.reset();
+    if (rooms != nullptr) rooms->reset();
     outputStage.reset();
     activeCharacter = defaultSealCharacter;
     telemetry.publishFace({});
     telemetry.publishMeter(0.0f, 0.0f);
+}
+
+void PhoqerEngine::endAllNotes()
+{
+    const auto wheel = modWheel;
+    reset();
+    modWheel = wheel;
 }
 
 // Eight notes sound at once. A ninth takes over the least important note: that one fades out over 3 ms in
@@ -224,17 +233,27 @@ void PhoqerEngine::handleEvent(const MidiEvent& event, int sampleInBlock) noexce
             break;
         }
         case MidiEventType::allNotesOff:
+        {
             sustainDown[static_cast<size_t>(channel)] = false;
-            heldKeyCount = 0;
+            const auto last = heldKeys.begin() + heldKeyCount;     // the keys of the other channels stay, in their order
+            heldKeyCount = static_cast<int>(std::remove_if(heldKeys.begin(), last, [channel](const HeldKey& k) { return k.channel == channel; }) - heldKeys.begin());
+            // MONO: the note goes back to the newest of them, as when its key is let go
+            if (auto* held = monoNote(); macros.mono && event.value <= 0.0f && heldKeyCount > 0 && held != nullptr && held->matchesChannel(channel))
+            {
+                const auto back = heldKeys[static_cast<size_t>(heldKeyCount - 1)];
+                held->legatoTo(back.channel, back.note);
+                sustained[static_cast<size_t>(held - voices.data())] = false;
+            }
             for (auto& p : pending) if (p.channel == channel) p.used = false;
             for (size_t i = 0; i < voices.size(); ++i)
                 if (voices[i].matchesChannel(channel))
                 {
-                    voices[i].stopNote(true);
+                    if (event.value > 0.0f) voices[i].fadeOut(); else voices[i].stopNote(true);     // PANIC doesn't wait for a long RELEASE
                     sustained[i] = false;
                 }
             fishSong.reset();     // Panic (and a host's all-notes-off) also silences the fish song
             break;
+        }
         case MidiEventType::sustainPedal:
             sustainDown[static_cast<size_t>(channel)] = event.value >= 0.5f;
             if (! sustainDown[static_cast<size_t>(channel)])      // pedal up: let go of what it was holding
@@ -362,7 +381,7 @@ void PhoqerEngine::queueNitro(int channel, int note, float velocity, int sampleI
         const int k = slots[static_cast<size_t>(i)];
         PendingNote* slot = nullptr;
         for (auto& p : pending) if (! p.used) { slot = &p; break; }
-        if (slot == nullptr) return;     // ponytail: 64 waiting notes at most; a denser burst drops its extra notes
+        if (slot == nullptr) return;     // shortcut: 64 waiting notes at most; a denser burst drops its extra notes
         slot->used = true;
         slot->released = slot->sustained = false;
         slot->at = blockStart + sampleInBlock + static_cast<int64_t>(std::llround(strum * (i + 1)));
@@ -500,10 +519,16 @@ void PhoqerEngine::arpKey(const MidiEvent& event, int sampleInBlock) noexcept
     }
 }
 
-void PhoqerEngine::arpClear(int sampleInBlock) noexcept
+void PhoqerEngine::arpClear(int sampleInBlock, int channel) noexcept
 {
-    if (arpSounding >= 0) handleEvent({ MidiEventType::noteOff, sampleInBlock, arpSoundingChannel, arpSounding, 0.0f }, sampleInBlock);
-    arpSounding = -1; arpKeyCount = 0; arpNextAt = arpOffAt = -1; arpLane = -1;
+    if (arpSounding >= 0 && (channel < 0 || channel == arpSoundingChannel))
+    {
+        handleEvent({ MidiEventType::noteOff, sampleInBlock, arpSoundingChannel, arpSounding, 0.0f }, sampleInBlock);
+        arpSounding = -1; arpOffAt = -1;
+    }
+    const auto last = arpKeys.begin() + arpKeyCount;
+    arpKeyCount = static_cast<int>(std::remove_if(arpKeys.begin(), last, [channel](const ArpKey& k) { return channel < 0 || k.channel == channel; }) - arpKeys.begin());
+    if (arpKeyCount == 0) { arpNextAt = -1; arpLane = -1; }
 }
 
 void PhoqerEngine::arpRun(AudioBuffer& output, int& cursor, int target)
@@ -614,6 +639,11 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     macros.bark = clamp(0.0f, 1.0f, inputMacros.bark);
     macros.vowel = clamp(0.0f, 1.0f, inputMacros.vowel);
     macros.space = clamp(0.0f, 1.0f, inputMacros.space);
+    macros.room = clamp(0, 3, inputMacros.room);
+    macros.roomLength = clamp(0.0f, 1.0f, inputMacros.roomLength);
+    macros.roomTone = clamp(-1.0f, 1.0f, inputMacros.roomTone);
+    macros.roomWidth = clamp(0.0f, 2.0f, inputMacros.roomWidth);
+    macros.roomDuck = clamp(0.0f, 1.0f, inputMacros.roomDuck);
     macros.tide = clamp(0.0f, 1.0f, inputMacros.tide);
     // the mod wheel pushes its target knob (TIDE unless chosen otherwise) from where it is all the way to full
     auto& wheeled = inputMacros.modTarget == 1 ? macros.vowel : inputMacros.modTarget == 2 ? macros.bark
@@ -621,6 +651,10 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     wheeled += modWheel * (1.0f - wheeled);
     macros.bendRange = clamp(0.0f, 24.0f, inputMacros.bendRange);
     macros.detune = clamp(0.0f, 1.0f, inputMacros.detune);
+    macros.attack = clamp(0.0f, 1.0f, inputMacros.attack);
+    macros.release = clamp(0.0f, 1.0f, inputMacros.release);
+    macros.honkSpeed = clamp(0, 3, inputMacros.honkSpeed);
+    macros.barkSpeed = clamp(0, 3, inputMacros.barkSpeed);
     macros.character = activeCharacter;
     macros.tempoBpm = clamp(20.0f, 400.0f, inputMacros.tempoBpm);
     macros.glideMs = clamp(0.0f, 2000.0f, inputMacros.glideMs);
@@ -631,6 +665,8 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     blockStart = clock;
     int cursor = 0;
     if (arpWasActive && ! arpActive()) arpClear(0);     // ARP switched off: its note ends, the collected keys are forgotten
+    if (! arpWasActive && arpActive())     // ARP switched on over held keys: it keeps their releases for itself, so they are let go here
+        while (heldKeyCount > 0) { const auto key = heldKeys[0]; releaseNote(key.channel, key.note); }     // the oldest first: MONO then never steps back
     arpWasActive = arpActive();
     if (arpActive() && arpNextAt >= 0)
     {
@@ -656,7 +692,7 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
         const auto eventSample = clamp(cursor, output.getNumSamples(), events[index].sampleOffset);
         const auto& event = events[index];
         if (arpActive()) arpRun(output, cursor, eventSample); else renderTo(output, cursor, eventSample);
-        if (event.type == MidiEventType::allNotesOff) arpClear(eventSample);
+        if (event.type == MidiEventType::allNotesOff) arpClear(eventSample, clamp(0, 15, event.channel));
         if (arpActive() && (event.type == MidiEventType::noteOn || event.type == MidiEventType::noteOff)) arpKey(event, eventSample);
         else handleEvent(event, eventSample);
     }
@@ -664,7 +700,8 @@ void PhoqerEngine::process(AudioBuffer& output, const MidiEvent* events, int eve
     clock += output.getNumSamples();
 
     chorusStage.process(output, macros.detune);
-    spaceStage.process(output, macros.space);
+    if (rooms == nullptr || (RoomStage::plainCave(macros) && ! rooms->ringing())) spaceStage.process(output, macros.space);
+    else rooms->process(output, macros, spaceStage);
     fishSong.process(output);
     outputStage.setOutputDb(outputDecibels);
     outputStage.process(output);

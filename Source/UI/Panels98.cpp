@@ -1,4 +1,4 @@
-// Panels that open over the window: WAIL BEND and the draggable floating windows (METRO.EXE, VOICES.EXE).
+// Panels that open over the window: the moods' (WAIL BEND, HONK and BARK SPEED) and the draggable floating windows (METRO.EXE, VOICES.EXE).
 
 #include "Views.h"
 
@@ -12,10 +12,78 @@
 
 namespace phoqer::ui
 {
+namespace
+{
+juce::Colour valueInk(int character)     // as the knobs' values
+{
+    return character == 3 ? approvedHoloColour(paletteFor(2).accent.darker(.6f)) : paletteFor(character).accent.darker(.6f);
+}
+}
+
+MoodPanel98::MoodPanel98() { popOut.moveArea = [this](juce::Point<int> at) { setTopLeftPosition(at); }; }
+
+MoodPanel98::~MoodPanel98() { juce::Desktop::getInstance().removeGlobalMouseListener(&outside); }
+
+void MoodPanel98::open(juce::Rectangle<int> beside, juce::Component* openedBy)
+{
+    opener = openedBy;
+    popOut.dock();
+    setBounds(beside.getRight() + 1, beside.getY() + 5, 185, 48);
+    setVisible(true);
+    toFront(false);
+    juce::Desktop::getInstance().addGlobalMouseListener(&outside);
+}
+
+void MoodPanel98::close()
+{
+    juce::Desktop::getInstance().removeGlobalMouseListener(&outside);
+    popOut.dock();
+    setVisible(false);
+}
+
+void MoodPanel98::Outside::mouseDown(const juce::MouseEvent& e)
+{
+    auto* c = e.eventComponent;
+    if (c == &panel || panel.isParentOf(c) || c == panel.opener || (panel.opener != nullptr && panel.opener->isParentOf(c))) return;
+    panel.close();
+}
+
+void MoodPanel98::paintFrame(juce::Graphics& g, const juce::String& title)
+{
+    button98(g, getLocalBounds().toFloat(), false);
+    drawText(g, title, { 8.0f, 5.0f, 88.0f, 16.0f }, pixelFont(10.0f, true), juce::Colours::black, juce::Justification::centredLeft);
+}
+
+SpeedPanel98::SpeedPanel98(juce::RangedAudioParameter& speed, const juce::String& t)
+    : title(t), attachment(speed, [this](float v) { for (size_t i = 0; i < buttons.size(); ++i) buttons[i]->setToggleState(static_cast<int>(i) == juce::roundToInt(v), juce::dontSendNotification); }, nullptr)
+{
+    const char* const names[] { "1/4", "1/8", "1/8T", "1/16" };
+    const char* const says[] { "ONCE A BEAT", "TWICE A BEAT", "TRIPLETS: THREE A BEAT", "FOUR TIMES A BEAT" };
+    for (size_t i = 0; i < buttons.size(); ++i)
+    {
+        buttons[i] = std::make_unique<SegmentButton98>(names[i]);
+        buttons[i]->setTooltip(says[i]);
+        buttons[i]->setWantsKeyboardFocus(false);
+        buttons[i]->onPick = [this, i] { attachment.setValueAsCompleteGesture(static_cast<float>(i)); };
+        addAndMakeVisible(*buttons[i]);
+    }
+    setCharacter(0);
+    attachment.sendInitialUpdate();
+}
+
+void SpeedPanel98::setCharacter(int c)
+{
+    for (auto& b : buttons) { b->picked = valueInk(c); b->repaint(); }
+}
+
+void SpeedPanel98::resized()
+{
+    for (size_t i = 0; i < buttons.size(); ++i) buttons[i]->setBounds(8 + static_cast<int>(i) * 43, 24, 40, 17);
+}
+
 WailBendPanel98::WailBendPanel98(juce::RangedAudioParameter& p, juce::RangedAudioParameter& hold)
     : attachment(p, slider), lockAttachment(hold, lock)
 {
-    popOut.moveArea = [this](juce::Point<int> at) { setTopLeftPosition(at); };
     lock.setComponentID("wailHold");
     lock.setTooltip("LOCK: WAIL RISES AND STAYS AT THE TOP");
     lock.setWantsKeyboardFocus(false);
@@ -54,44 +122,20 @@ WailBendPanel98::WailBendPanel98(juce::RangedAudioParameter& p, juce::RangedAudi
     show(static_cast<float>(slider.getValue()));
 }
 
-WailBendPanel98::~WailBendPanel98() { juce::Desktop::getInstance().removeGlobalMouseListener(&outside); }
-
 void WailBendPanel98::show(float v) { value.setText(juce::String(v, 1) + " ST", juce::dontSendNotification); }
 
 void WailBendPanel98::setCharacter(int c)
 {
-    character = c;
-    const auto& pal = paletteFor(character);
-    const auto ink = character == 3 ? approvedHoloColour(paletteFor(2).accent.darker(.6f)) : pal.accent.darker(.6f);     // as the knobs' values
     value.setFont(pixelFont(10.0f, true));
-    for (const auto id : { juce::Label::textColourId, juce::Label::textWhenEditingColourId }) value.setColour(id, ink);
+    for (const auto id : { juce::Label::textColourId, juce::Label::textWhenEditingColourId }) value.setColour(id, valueInk(c));
     for (const auto id : { juce::Label::backgroundColourId, juce::Label::backgroundWhenEditingColourId }) value.setColour(id, juce::Colours::white);
     repaint();
 }
 
-void WailBendPanel98::open(juce::Rectangle<int> beside, juce::Component* openedBy)
-{
-    opener = openedBy;
-    popOut.dock();
-    setBounds(beside.getRight() + 1, beside.getY() + 5, 185, 48);
-    setVisible(true);
-    toFront(false);
-    juce::Desktop::getInstance().addGlobalMouseListener(&outside);
-}
-
 void WailBendPanel98::close()
 {
-    juce::Desktop::getInstance().removeGlobalMouseListener(&outside);
     value.hideEditor(false);
-    popOut.dock();
-    setVisible(false);
-}
-
-void WailBendPanel98::Outside::mouseDown(const juce::MouseEvent& e)
-{
-    auto* c = e.eventComponent;
-    if (c == &panel || panel.isParentOf(c) || c == panel.opener || (panel.opener != nullptr && panel.opener->isParentOf(c))) return;
-    panel.close();
+    MoodPanel98::close();
 }
 
 void WailBendPanel98::resized()
@@ -103,9 +147,7 @@ void WailBendPanel98::resized()
 
 void WailBendPanel98::paint(juce::Graphics& g)
 {
-    const auto r = getLocalBounds().toFloat();
-    button98(g, r, false);
-    drawText(g, "WAIL BEND", { 8.0f, 5.0f, 88.0f, 16.0f }, pixelFont(10.0f, true), juce::Colours::black, juce::Justification::centredLeft);
+    paintFrame(g, "WAIL BEND");
     sunken(g, value.getBounds().toFloat().expanded(2.0f), juce::Colours::white);
     const auto track = slider.getBounds().toFloat().reduced(4.0f, 0.0f);     // ticks at 0, 6, 12, 18 and 24 semitones
     g.setColour(juce::Colours::black);

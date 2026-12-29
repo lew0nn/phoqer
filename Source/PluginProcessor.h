@@ -5,6 +5,7 @@
 #include "Core/MidiEvent.h"
 #include "Core/PhoqerEngine.h"
 #include "DSP/Metronome.h"
+#include "RoomReverb.h"
 #include "VoiceSelection.h"
 
 #include "UI/Recorder.h"
@@ -22,6 +23,7 @@ public:
     void releaseResources() override;
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
+    void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -30,7 +32,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 5.0; }   // REVERB at full rings for about 4 s
+    double getTailLengthSeconds() const override { return rooms.tailSeconds() + phoqer::SealVoice::releaseSeconds(0.0f, release->load()); }     // SPACE at full: 4 s in CAVE, longer UNDER ICE; then a chosen RELEASE
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -48,7 +50,7 @@ public:
 
     // Notes played from the editor's on-screen piano and computer keyboard; merged into each block.
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
-    // EDIT > PANIC: every voice on every channel is released at the start of the next block.
+    // TOOLS > PANIC: every voice on every channel is released at the start of the next block.
     void panic() noexcept { panicRequested.store(true, std::memory_order_relaxed); }
     // The UI secret: fed, the seal sings the fish; overfed, it belches.
     void feedSeal(bool overfed = false) noexcept
@@ -63,6 +65,7 @@ public:
     int getLastNote() const noexcept { return lastNote.load(std::memory_order_relaxed); }
     int getLastVelocity() const noexcept { return lastVelocity.load(std::memory_order_relaxed); }
     bool isSinging() const noexcept { return singing.load(std::memory_order_relaxed); }
+    double getLoad() const { return loadMeasurer.getLoadAsProportion(); }     // how much of its time the sound needs, 1 = all of it
     float getMetronomeBeats() const noexcept { return metronomeBeats.load(std::memory_order_relaxed); }
     int getMetronomeBeatsPerBar() const noexcept { return 2 + static_cast<int>(metronomeBeatsPerBar->load(std::memory_order_relaxed)); }
     int getCountInBars() const noexcept { return static_cast<int>(countIn->load(std::memory_order_relaxed)); }
@@ -87,6 +90,7 @@ private:
     static std::atomic<float>* requireParameter(juce::AudioProcessorValueTreeState& state,
                                                 const char* id);
 
+    RoomReverb rooms;                               // SPACE's other rooms, played inside the engine
     phoqer::PhoqerEngine engine;
     std::array<phoqer::MidiEvent, 256> midiEvents {};
     int midiEventCount = 0;
@@ -98,7 +102,11 @@ private:
     std::atomic<float> metronomeBeats { 0.0f };     // for the swinging metronome button
     std::atomic<int> lastNote { -1 }, lastVelocity { 0 };
     std::atomic<bool> singing { false };
+    juce::AudioProcessLoadMeasurer loadMeasurer;
     bool wasCountingIn = false;                     // audio thread only
+    bool bypassed = false;                          // audio thread only
+    double lastBlockAt = 0;                         // audio thread only: the wall clock in ms
+    juce::Optional<int64_t> nextSongSample;         // audio thread only: where the song goes on, empty while it stands still
     // Each step packed: VEL and GATE in thousandths (10 bits each), then the rest bit. 1000 | 1000 << 10 = full.
     std::array<std::atomic<uint32_t>, phoqer::arpLaneSteps> arpLanes {};
     std::atomic<int> playingArpLane { -1 };
@@ -140,6 +148,15 @@ private:
     std::atomic<float>* arpGate = nullptr;
     std::atomic<float>* arpSwing = nullptr;
     std::atomic<float>* arpOctaves = nullptr;
+    std::atomic<float>* attack = nullptr;
+    std::atomic<float>* release = nullptr;
+    std::atomic<float>* honkSpeed = nullptr;
+    std::atomic<float>* barkSpeed = nullptr;
+    std::atomic<float>* room = nullptr;
+    std::atomic<float>* roomLength = nullptr;
+    std::atomic<float>* roomTone = nullptr;
+    std::atomic<float>* roomWidth = nullptr;
+    std::atomic<float>* roomDuck = nullptr;
     VoiceSelection voices { *this, parameters };     // after the parameters it reads
     // A song's voice choice restored off the main thread (some hosts load songs on a worker thread)
     // waits here and is applied on the main thread, where the licence and voice files are read.
